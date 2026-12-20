@@ -43,6 +43,8 @@ model User {
   passwordHash  String?
   /// admin | member
   workspaceRole String   @default("member")
+  /// BlueStar account id (auth.bluestar.games `sub`); set for people who sign in with BlueStar
+  bluestarId    String?  @unique
   /// human | agent (agents have no password and authenticate with an AgentKey)
   kind          String   @default("human")
   /// active | invited | disabled
@@ -553,4 +555,11 @@ model ChannelMessage {
   @@index([projectId, createdAt])
   @@index([taskId, createdAt])
   @@index([toId, readAt])
+}
+
+/// Postgres only: how far the Redis wal (ch:{mento}:wal) has been applied here (common-dataware rule: seq cursor, same tx as the rows).
+model PersistCursor {
+  stream    String   @id
+  seq       Int
+  updatedAt DateTime @updatedAt
 }

@@ -1,4 +1,4 @@
-// Wakes an OpenCode session when an A2A message arrives for an agent (docs/A2A_DESIGN.md "깨우기").
+// Wakes OpenCode (a new session per wake unless OPENCODE_SESSION is set) when an A2A message arrives for an agent (docs/A2A_DESIGN.md "깨우기").
 // Listens to the project SSE stream with the agent's key; on channel.message addressed to the agent it runs
 //   opencode run -s <session> -m <model> --auto "<check your inbox>"
 // in OPENCODE_DIR (whose opencode.json points at mento-mcp /mcp/a2a). One run at a time; messages that arrive
@@ -6,6 +6,7 @@
 //
 //   OPENCODE_BIN=... OPENCODE_SESSION=ses_... OPENCODE_DIR=D:\path OPENCODE_MODEL=dgx/Mistral-5-Nano \
 //   node scripts/a2a-opencode-bridge.mjs mistral [logfile.jsonl]
+// Without OPENCODE_AUTO=1 OpenCode asks for tool permissions as usual (approve them in the OpenCode app).
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -23,7 +24,8 @@ const dir = process.env.OPENCODE_DIR ?? process.cwd();
 const PROMPT =
   process.env.BRIDGE_PROMPT ??
   'A2A 우편함에 새 메시지가 왔어. mento-a2a 도구로 처리해: 1) check_inbox 2) 작업 배정(assign)이면 report_task(kind=accept) 3) get_task로 내용 확인 후 요청한 작업 수행 4) report_task(kind=result, body=결과 전문). ' +
-  '질문(message)이면 답을 report_task(kind=message)로. 검토 피드백이면 반영해서 다시 result. 끝나면 한 줄로 무엇을 했는지 말해.';
+  '질문(message)이면 답을 report_task(kind=message)로. 검토 피드백이면 반영해서 다시 result. ' +
+  '서브에이전트(task 도구)는 절대 쓰지 말고 모든 일을 직접 처리해 (로컬 모델이라 병렬 호출이 느려짐). 끝나면 한 줄로 무엇을 했는지 말해.';
 
 const log = (event, data = {}) => {
   const line = JSON.stringify({ t: new Date().toISOString(), event, ...data });
@@ -40,9 +42,11 @@ async function wake(reason) {
     do {
       pending = false;
       log('wake', { reason, session });
-      const args = ['run', ...(session ? ['-s', session] : []), '-m', model, '--format', 'json', '--auto', PROMPT];
+      // default: a fresh OpenCode session per wake, so a small local model never re-reads a long history.
+      // Everything the agent needs is in Mento (check_inbox, get_task with its thread).
+      const args = ['run', ...(session ? ['-s', session] : ['--title', `Mento A2A: ${reason}`.slice(0, 80)]), '-m', model, '--format', 'json', ...(process.env.OPENCODE_AUTO === '1' ? ['--auto'] : []), PROMPT];
       const out = await new Promise((res) => {
-        const p = spawn(bin, args, { cwd: dir, windowsHide: true });
+        const p = spawn(bin, args, { cwd: dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); // stdin closed: opencode run reads it otherwise
         let buf = '';
         p.stdout.on('data', (d) => (buf += d));
         p.stderr.on('data', (d) => (buf += d));

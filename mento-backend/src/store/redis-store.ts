@@ -1,29 +1,58 @@
 import { randomUUID } from 'node:crypto';
 import type Redis from 'ioredis';
-import { decode, encode, model, modelOfDelegate, models, opposite, pkOf, type FieldMeta, type ModelMeta, type Row } from './meta';
+import { fromHash, model, modelOfDelegate, models, opposite, pkOf, toHash, type FieldMeta, type ModelMeta, type Row } from './meta';
 import { matchWhere, sameValue, sortRows } from './where';
 
 /**
- * Prisma-shaped data access on Redis (docs/SERVER_PLAN.md §1). The service talks only to Redis; every write is also
- * appended to the stream `mento:changes`, which mento-sync applies to Postgres.
+ * Prisma-shaped data access on Redis (docs/SERVER_PLAN.md §1). The service talks only to Redis. Key layout and commit
+ * rules follow the common-dataware / BASO data-layer design so this store can later be swapped for that library:
  *
- * Keys (prefix `mento:`):
- *   r:<Model>:<pk>                 row JSON (pk = id, or "a|b|c" for @@id)
- *   ids:<Model>                    set of pks
- *   ix:<Model>:<field>:<value>     set of pks, for single-field foreign keys (equality lookups)
- *   u:<Model>:<f1,f2>:<v1|v2>      pk, for @unique / @@unique
- *   seq:<Model>                    autoincrement counter
- *   changes                        stream { m, op: upsert|delete, k, v }
+ *   ch:{mento}:t:<Model>:<pk>              row HASH (pk = id, or "a|b|c" for @@id)
+ *   ch:{mento}:all:<Model>                 SET of pks
+ *   ch:{mento}:ix:<Model>:<field>:<value>  SET of pks, single-field foreign keys (equality lookups; Mento-specific)
+ *   ch:{mento}:u:<Model>:<f1,f2>:<v1|v2>   pk, for @unique / @@unique
+ *   ch:{mento}:id:<Model>                  autoincrement counter
+ *   ch:{mento}:meta                        HASH: seq (gap-free commit number), loaded_at, loaded_seq
+ *   ch:{mento}:wal                         STREAM { seq, ch: JSON [{ t, k, op: 'u'|'d', v }] } → Postgres persister
+ *
+ * Every write is one Lua commit: unique checks, row/index changes, seq+1 and the wal entry happen atomically.
+ * (Single Redis instance, no cluster: the script also touches keys it computes.)
  */
-export const P = 'mento:';
-const K = {
-  row: (m: string, pk: string) => `${P}r:${m}:${pk}`,
-  ids: (m: string) => `${P}ids:${m}`,
-  ix: (m: string, f: string, v: unknown) => `${P}ix:${m}:${f}:${v}`,
-  u: (m: string, fs: string[], vs: unknown[]) => `${P}u:${m}:${fs.join(',')}:${vs.map(String).join('|')}`,
-  seq: (m: string) => `${P}seq:${m}`,
-  changes: `${P}changes`,
+export const C = 'ch:{mento}:';
+export const K = {
+  row: (m: string, pk: string) => `${C}t:${m}:${pk}`,
+  all: (m: string) => `${C}all:${m}`,
+  ix: (m: string, f: string, v: unknown) => `${C}ix:${m}:${f}:${v instanceof Date ? v.toISOString() : v}`,
+  u: (m: string, fs: string[], vs: unknown[]) => `${C}u:${m}:${fs.join(',')}:${vs.map((v) => (v instanceof Date ? v.toISOString() : String(v))).join('|')}`,
+  id: (m: string) => `${C}id:${m}`,
+  meta: `${C}meta`,
+  wal: `${C}wal`,
 };
+
+/** ARGV[1] = JSON { checks: [[key, pk, label]], ops: [[op, key, arg]], wal: string|null } → seq (0 when wal is null) */
+const COMMIT_LUA = `
+local p = cjson.decode(ARGV[1])
+for _, c in ipairs(p.checks) do
+  local owner = redis.call('GET', c[1])
+  if owner and owner ~= c[2] then return redis.error_reply('P2002 ' .. c[3]) end
+end
+for _, o in ipairs(p.ops) do
+  local op, key = o[1], o[2]
+  if op == 'hset' then
+    redis.call('DEL', key)
+    if #o[3] > 0 then redis.call('HSET', key, unpack(o[3])) end
+  elseif op == 'del' then redis.call('DEL', key)
+  elseif op == 'set' then redis.call('SET', key, o[3])
+  elseif op == 'sadd' then redis.call('SADD', key, o[3])
+  elseif op == 'srem' then redis.call('SREM', key, o[3])
+  end
+end
+if p.wal and p.wal ~= cjson.null then
+  local seq = redis.call('HINCRBY', KEYS[1], 'seq', 1)
+  redis.call('XADD', KEYS[2], '*', 'seq', seq, 'ch', p.wal)
+  return seq
+end
+return 0`;
 
 /** Error shaped like Prisma's known request errors, so existing `e.code === 'P2002'` checks keep working. */
 export class StoreError extends Error {
@@ -48,11 +77,7 @@ export class RedisStore {
       get: (t, k: string | symbol) => {
         if (typeof k === 'string' && !(k in t)) {
           const name = modelOfDelegate(k);
-          if (name) {
-            let d = t.delegates.get(name);
-            if (!d) t.delegates.set(name, (d = new ModelDelegate(t, model(name))));
-            return d;
-          }
+          if (name) return t.delegate(name);
         }
         return (t as any)[k];
       },
@@ -60,7 +85,9 @@ export class RedisStore {
   }
 
   delegate(name: string): ModelDelegate {
-    return (this as any)[name[0].toLowerCase() + name.slice(1)];
+    let d = this.delegates.get(name);
+    if (!d) this.delegates.set(name, (d = new ModelDelegate(this, model(name))));
+    return d;
   }
 
   /** Array form runs the promises in order; function form gets this store as `tx` (no isolation: single writer). */
@@ -77,12 +104,14 @@ export class RedisStore {
   // ------------------------------------------------------------------ low level (used by delegates)
   async loadMany(m: ModelMeta, pks: string[]): Promise<Row[]> {
     if (!pks.length) return [];
-    const vals = await this.redis.mget(pks.map((k) => K.row(m.name, k)));
-    return vals.map((v) => decode(m, v)).filter(Boolean) as Row[];
+    const pipe = this.redis.pipeline();
+    for (const k of pks) pipe.hgetall(K.row(m.name, k));
+    const res = (await pipe.exec()) ?? [];
+    return res.map(([, h]: [unknown, unknown]) => fromHash(m, h as Record<string, string>)).filter(Boolean) as Row[];
   }
 
   async allPks(m: ModelMeta): Promise<string[]> {
-    return this.redis.smembers(K.ids(m.name));
+    return this.redis.smembers(K.all(m.name));
   }
 
   async indexPks(m: ModelMeta, field: string, value: unknown): Promise<string[]> {
@@ -98,65 +127,73 @@ export class RedisStore {
   }
 
   /** Keeps autoincrement ahead of loaded rows. */
-  async bumpSeq(m: ModelMeta, atLeast: number) {
-    const cur = Number((await this.redis.get(K.seq(m.name))) ?? 0);
-    if (atLeast > cur) await this.redis.set(K.seq(m.name), String(atLeast));
+  async bumpId(m: ModelMeta, atLeast: number) {
+    const cur = Number((await this.redis.get(K.id(m.name))) ?? 0);
+    if (atLeast > cur) await this.redis.set(K.id(m.name), String(atLeast));
   }
 
-  /** Deletes every mento:* key (tests / reload). */
+  async nextId(m: ModelMeta): Promise<number> {
+    return this.redis.incr(K.id(m.name));
+  }
+
+  /** Deletes every ch:{mento}:* key (tests / reload from Postgres). */
   async flushAll() {
     let cursor = '0';
     do {
-      const [next, keys] = await this.redis.scan(cursor, 'MATCH', `${P}*`, 'COUNT', 1000);
+      const [next, keys] = await this.redis.scan(cursor, 'MATCH', `${C.replace(/[{}]/g, '\\$&')}*`, 'COUNT', 1000);
       cursor = next;
       if (keys.length) await this.redis.del(...keys);
     } while (cursor !== '0');
   }
 
-  async nextSeq(m: ModelMeta): Promise<number> {
-    return this.redis.incr(K.seq(m.name));
+  async seq(): Promise<number> {
+    return Number((await this.redis.hget(K.meta, 'seq')) ?? 0);
   }
 
-  /** Writes one row with its index/unique keys and the change event, atomically. */
+  private async commit(checks: [string, string, string][], ops: (string | string[])[][], change: object | null): Promise<number> {
+    try {
+      return Number(await this.redis.eval(COMMIT_LUA, 2, K.meta, K.wal, JSON.stringify({ checks, ops, ...(change ? { wal: JSON.stringify([change]) } : {}) })));
+    } catch (e: any) {
+      const m = /P2002 (.*)/.exec(String(e?.message ?? ''));
+      if (m) throw new StoreError('P2002', `Unique constraint failed on the fields: (${m[1]})`, { target: m[1].split(',') });
+      throw e;
+    }
+  }
+
+  /** Writes one row with its index/unique keys, seq+1 and the wal entry, atomically. `emit=false`: loader (no wal). */
   async writeRow(m: ModelMeta, row: Row, before: Row | null, emit = true) {
     const pk = pkOf(m, row);
-    // unique conflicts
-    for (const u of m.uniques) {
-      const vals = u.map((f) => row[f]);
-      if (vals.some((v) => v == null)) continue;
-      const owner = await this.redis.get(K.u(m.name, u, vals));
-      if (owner && owner !== pk) throw new StoreError('P2002', `Unique constraint failed on the fields: (${u.join(',')})`, { target: u, modelName: m.name });
-    }
-    const tx = this.redis.multi();
+    const checks: [string, string, string][] = [];
+    const ops: (string | string[])[][] = [];
     if (before) {
-      for (const f of m.indexed) if (before[f] != null && before[f] !== row[f]) tx.srem(K.ix(m.name, f, before[f]), pk);
+      for (const f of m.indexed) if (before[f] != null && !sameValue(before[f], row[f])) ops.push(['srem', K.ix(m.name, f, before[f]), pk]);
       for (const u of m.uniques) {
         const old = u.map((f) => before[f]);
-        if (old.every((v) => v != null) && u.some((f) => !sameValue(before[f], row[f]))) tx.del(K.u(m.name, u, old));
+        if (old.every((v) => v != null) && u.some((f) => !sameValue(before[f], row[f]))) ops.push(['del', K.u(m.name, u, old)]);
       }
     }
-    const json = encode(row);
-    tx.set(K.row(m.name, pk), json).sadd(K.ids(m.name), pk);
-    for (const f of m.indexed) if (row[f] != null) tx.sadd(K.ix(m.name, f, row[f]), pk);
+    const hash = toHash(m, row);
+    ops.push(['hset', K.row(m.name, pk), hash], ['sadd', K.all(m.name), pk]);
+    for (const f of m.indexed) if (row[f] != null) ops.push(['sadd', K.ix(m.name, f, row[f]), pk]);
     for (const u of m.uniques) {
       const vals = u.map((f) => row[f]);
-      if (vals.every((v) => v != null)) tx.set(K.u(m.name, u, vals), pk);
+      if (vals.every((v) => v != null)) {
+        checks.push([K.u(m.name, u, vals), pk, u.join(',')]);
+        ops.push(['set', K.u(m.name, u, vals), pk]);
+      }
     }
-    if (emit) tx.xadd(K.changes, '*', 'm', m.name, 'op', 'upsert', 'k', pk, 'v', json);
-    await tx.exec();
+    await this.commit(checks, ops, emit ? { t: m.name, k: pk, op: 'u', v: Object.fromEntries(chunk(hash)) } : null);
   }
 
   async removeRow(m: ModelMeta, row: Row) {
     const pk = pkOf(m, row);
-    const tx = this.redis.multi();
-    tx.del(K.row(m.name, pk)).srem(K.ids(m.name), pk);
-    for (const f of m.indexed) if (row[f] != null) tx.srem(K.ix(m.name, f, row[f]), pk);
+    const ops: (string | string[])[][] = [['del', K.row(m.name, pk)], ['srem', K.all(m.name), pk]];
+    for (const f of m.indexed) if (row[f] != null) ops.push(['srem', K.ix(m.name, f, row[f]), pk]);
     for (const u of m.uniques) {
       const vals = u.map((f) => row[f]);
-      if (vals.every((v) => v != null)) tx.del(K.u(m.name, u, vals));
+      if (vals.every((v) => v != null)) ops.push(['del', K.u(m.name, u, vals)]);
     }
-    tx.xadd(K.changes, '*', 'm', m.name, 'op', 'delete', 'k', pk, 'v', '');
-    await tx.exec();
+    await this.commit([], ops, { t: m.name, k: pk, op: 'd' });
   }
 
   /** Loads what a relation field points at (to-one → row|null, to-many → rows). */
@@ -369,7 +406,7 @@ export class ModelDelegate {
         if (d && typeof d === 'object' && 'name' in d) {
           if (d.name === 'uuid' || d.name === 'cuid') v = randomUUID();
           else if (d.name === 'now') v = now;
-          else if (d.name === 'autoincrement') v = await this.s.nextSeq(this.m);
+          else if (d.name === 'autoincrement') v = await this.s.nextId(this.m);
         } else if (d !== undefined) v = d;
         else if (f.isUpdatedAt) v = now;
         else v = null;
@@ -523,3 +560,9 @@ export class ModelDelegate {
     return { count: rows.length };
   }
 }
+
+const chunk = (a: string[]) => {
+  const out: [string, string][] = [];
+  for (let i = 0; i < a.length; i += 2) out.push([a[i], a[i + 1]]);
+  return out;
+};

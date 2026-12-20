@@ -42,6 +42,8 @@ model User {
   passwordHash  String?
   /// admin | member
   workspaceRole String   @default("member")
+  /// BlueStar account id (auth.bluestar.games `sub`); set for people who sign in with BlueStar
+  bluestarId    String?  @unique
   /// human | agent (agents have no password and authenticate with an AgentKey)
   kind          String   @default("human")
   /// active | invited | disabled

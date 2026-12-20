@@ -72,14 +72,31 @@ export function opposite(m: ModelMeta, f: FieldMeta): FieldMeta {
   return o;
 }
 
-/** JSON in Redis → row with Date objects for DateTime fields. */
-export function decode(m: ModelMeta, json: string | null): Row | null {
-  if (json == null) return null;
-  const row = JSON.parse(json) as Row;
-  for (const f of m.fields) if (f.type === 'DateTime' && f.kind === 'scalar' && row[f.name] != null) row[f.name] = new Date(row[f.name]);
-  return row;
+/**
+ * Row ↔ Redis HASH (same shape as the common-dataware / BASO design: one HASH per row, values as strings).
+ * null fields are left out of the HASH; types come back from the model metadata.
+ */
+export function toHash(m: ModelMeta, row: Row): string[] {
+  const out: string[] = [];
+  for (const f of m.fields) {
+    if (f.kind === 'object') continue;
+    const v = row[f.name];
+    if (v == null) continue;
+    out.push(f.name, f.type === 'DateTime' ? new Date(v).toISOString() : f.type === 'Boolean' ? (v ? '1' : '0') : String(v));
+  }
+  return out;
 }
 
-export const encode = (row: Row) => JSON.stringify(row);
+export function fromHash(m: ModelMeta, h: Record<string, string> | null): Row | null {
+  if (!h || !Object.keys(h).length) return null;
+  const row: Row = {};
+  for (const f of m.fields) {
+    if (f.kind === 'object') continue;
+    const v = h[f.name];
+    row[f.name] =
+      v === undefined ? null : f.type === 'DateTime' ? new Date(v) : f.type === 'Int' || f.type === 'Float' ? Number(v) : f.type === 'Boolean' ? v === '1' : v;
+  }
+  return row;
+}
 
 export const pkOf = (m: ModelMeta, row: Row) => m.pk.map((k) => String(row[k])).join('|');
