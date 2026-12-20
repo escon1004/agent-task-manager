@@ -2,13 +2,13 @@
 # Runs on the server (ssh from .github/workflows/deploy.yml). Expects /tmp/mento-image.tar.gz and /tmp/mento-compose.yml.
 set -eu
 D=/opt/mento
-sudo mkdir -p "$D/data"
+sudo mkdir -p "$D/data" "$D/pg" "$D/redis"
 sudo cp /tmp/mento-compose.yml "$D/docker-compose.yml"
 cd "$D"
 
 # secrets: generated on the server (each key only if missing), never in the repo, Actions or logs
 sudo touch .env && sudo chmod 600 .env
-for k in JWT_SECRET INTERNAL_TOKEN LLM_SECRET_KEY SEED_PASSWORD; do
+for k in JWT_SECRET INTERNAL_TOKEN LLM_SECRET_KEY SEED_PASSWORD MENTO_PG_PASSWORD; do
   if ! sudo grep -q "^$k=" .env; then
     echo "$k=$(openssl rand -hex 24)" | sudo tee -a .env >/dev/null
     echo "generated $k in $D/.env"
