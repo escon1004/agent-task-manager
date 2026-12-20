@@ -18,6 +18,6 @@ RUN cd mento-mcp && npm ci --omit=dev --no-audit --no-fund
 
 COPY . .
 RUN cd mento-frontend && npm run build && rm -rf node_modules
-RUN cd mento-backend && npx prisma generate && npx nest build
+RUN cd mento-backend && npx prisma generate && npx prisma generate --schema prisma/postgres/schema.prisma && npx nest build
 
 ENV NODE_ENV=production TZ=Asia/Seoul

@@ -413,6 +413,10 @@ export class ModelDelegate {
       }
       row[f.name] = v instanceof Date || v === null ? v : f.type === 'DateTime' && v != null ? new Date(v) : v;
     }
+    // like Prisma: a required column without a value or default is rejected before anything is written
+    // (otherwise the row only fails later, in the Postgres persister)
+    const missing = this.m.fields.filter((f) => f.kind !== 'object' && f.isRequired && row[f.name] == null).map((f) => f.name);
+    if (missing.length) throw new Error(`Argument ${missing.join(', ')} is missing (${this.m.name}.create)`);
     return row;
   }
 

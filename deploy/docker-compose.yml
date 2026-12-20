@@ -3,7 +3,7 @@
 #   over the external docker network crusader-web. No host ports are published here.
 # - agent (4100) and mcp (4200) are only on this project's own network.
 # - Secrets (JWT_SECRET, INTERNAL_TOKEN, LLM_SECRET_KEY, SEED_PASSWORD) live in /opt/mento/.env, generated once on the server by remote-deploy.sh.
-# - SQLite file: /opt/mento/data/mento.db (seeded on first start by scripts/demo.mjs).
+# - SQLite file: /opt/mento/data/mento.db: first-start source only (copied into Redis + Postgres once); afterwards Redis is live data and Postgres the durable copy.
 # - Data: shared services-redis (STORE=redis, keys ch:{mento}:*) and shared portal-db (DB mento) on the external network crusader-back; no DB containers here.
 name: mento
 

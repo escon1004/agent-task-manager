@@ -24,15 +24,31 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 }
 
 /**
- * STORE=redis: the service reads and writes only Redis (docs/SERVER_PLAN.md); mento-sync mirrors it to Postgres.
+ * STORE=redis: the service reads and writes only Redis (docs/SERVER_PLAN.md). With PG_DATABASE_URL set, MentoSync
+ * first fills Redis from the newer side (Redis / Postgres / first start: the SQLite file at DATABASE_URL) and then
+ * mirrors the Redis wal to Postgres in the background (write-behind, same process).
  * Injected under the PrismaService token, so controllers keep calling this.prisma.<model>.<op>().
  */
 export const prismaProvider = {
   provide: PrismaService,
-  useFactory: (): PrismaService => {
+  useFactory: async (): Promise<PrismaService> => {
     if (process.env.STORE !== 'redis') return new PrismaService();
+    const log = new Logger('Store');
     const url = process.env.REDIS_URL ?? 'redis://localhost:6379';
-    new Logger('Store').log(`RedisStore on ${url.replace(/\/\/[^@]*@/, '//***@')}`);
-    return new RedisStore(new Redis(url, { maxRetriesPerRequest: 3 })) as unknown as PrismaService;
+    log.log(`RedisStore on ${url.replace(/\/\/[^@]*@/, '//***@')}`);
+    const store = new RedisStore(new Redis(url, { maxRetriesPerRequest: 3 }));
+    if (process.env.PG_DATABASE_URL) {
+      const { MentoSync } = await import('../sync/sync');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { PrismaClient: PgClient } = require('.prisma/pg-client');
+      const sync = new MentoSync(store, new PgClient(), (s) => new Logger('Sync').log(s));
+      const sqlite = (process.env.DATABASE_URL ?? '').startsWith('file:') ? new PrismaClient() : undefined;
+      log.log(`startup load: ${await sync.load(sqlite)}`);
+      await sqlite?.$disconnect();
+      void sync.run();
+      for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => void sync.stop().finally(() => process.exit(0)));
+      (store as any).sync = sync;
+    } else log.warn('PG_DATABASE_URL not set: Redis only, nothing is persisted to Postgres');
+    return store as unknown as PrismaService;
   },
 };

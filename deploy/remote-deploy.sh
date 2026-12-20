@@ -15,6 +15,16 @@ for k in JWT_SECRET INTERNAL_TOKEN LLM_SECRET_KEY SEED_PASSWORD; do
   fi
 done
 
+# Postgres: shared portal-db (DB mento, user mento). The password lives only in /opt/db/portal/.env (MENTO_DB_PASSWORD);
+# the URL is copied into this project's .env once, without printing it. The DB/user must exist on portal-db.
+if ! sudo grep -q "^PG_DATABASE_URL=" .env; then
+  pw=$(sudo grep "^MENTO_DB_PASSWORD=" /opt/db/portal/.env | cut -d= -f2- || true)
+  [ -n "$pw" ] || { echo "ERROR: MENTO_DB_PASSWORD missing in /opt/db/portal/.env (create DB/user mento on portal-db first)"; exit 1; }
+  echo "PG_DATABASE_URL=postgresql://mento:${pw}@portal-db:5432/mento" | sudo tee -a .env >/dev/null
+  unset pw
+  echo "added PG_DATABASE_URL to $D/.env"
+fi
+
 gunzip -c /tmp/mento-image.tar.gz | sudo docker load
 sudo docker compose up -d --remove-orphans
 sudo docker image prune -f --filter label=app=mento >/dev/null || true

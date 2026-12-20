@@ -62,6 +62,13 @@ if (!needSeed) {
 if (needSeed) run(npx, ['tsx', 'prisma/seed.ts']);
 else console.log('[demo] DB already has data; skipping seed (npm run demo:reset to start over)');
 
+// STORE=redis with Postgres: the PG schema has its own migrations (prisma/postgres); the backend's MentoSync loads
+// Redis from the newer of Redis / Postgres at startup, and from the SQLite file above only on the very first start.
+if (process.env.PG_DATABASE_URL) {
+  run(npx, ['prisma', 'migrate', 'deploy', '--schema', 'prisma/postgres/schema.prisma']);
+  run(npx, ['prisma', 'generate', '--schema', 'prisma/postgres/schema.prisma']);
+}
+
 if (args.has('--no-start') && !args.has('--start')) process.exit(0);
 if (!existsSync(resolve(root, 'dist/main.js')) || args.has('--build')) run(npx, ['nest', 'build']);
 const child = spawn(process.execPath, ['dist/main.js'], { cwd: root, stdio: 'inherit', env: process.env });
