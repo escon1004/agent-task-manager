@@ -48,6 +48,17 @@ export interface ToolRun {
 /** "Task 검색 중…" → "Task 검색" */
 const toolBase = (label: string) => label.replace(/\s*(중)?\s*(…|\.\.\.)?$/, '');
 
+const CHAT_ERROR_MESSAGE: Record<string, string> = {
+  UPSTREAM_401: '모델 API 키가 올바르지 않아요 (401). 설정 > LLM에서 API 키를 확인해 주세요.',
+  UPSTREAM_404: '모델을 찾을 수 없어요 (404). 설정 > LLM에서 모델 이름과 Base URL을 확인해 주세요.',
+  LLM_UNAVAILABLE: '모델 서버에 연결할 수 없어요. Base URL과 서버 상태를 확인해 주세요.',
+  NETWORK: '모델 서버에 연결할 수 없어요. Base URL과 서버 상태를 확인해 주세요.',
+  TIMEOUT: '모델 서버 응답 시간이 초과됐어요. 잠시 후 다시 시도해 주세요.',
+};
+
+const chatErrorMessage = (err: ApiError | null) =>
+  (err?.code && CHAT_ERROR_MESSAGE[err.code]) || err?.message || 'Agent 응답을 받지 못했어요';
+
 /** Conversations per project and user; the transport is any AgentClient. */
 export function AgentProvider({ children, client = agentClient }: { children: ReactNode; client?: AgentClient }) {
   const { project, tasks, users, me, switchProject } = useApp();
@@ -214,7 +225,7 @@ export function AgentProvider({ children, client = agentClient }: { children: Re
         });
       } catch (e) {
         const err = e instanceof ApiError ? e : null;
-        const content = err?.code === 'LLM_NOT_CONFIGURED' ? '모델이 연결되지 않았어요.' : (err?.message ?? 'Agent 응답을 받지 못했어요');
+        const content = err?.code === 'LLM_NOT_CONFIGURED' ? '모델이 연결되지 않았어요.' : chatErrorMessage(err);
         setByConv((s) => ({ ...s, [cid]: [...(s[cid] ?? []), { id: `e${Date.now()}`, role: 'agent', time: '', content, errorCode: err?.code ?? 'ERROR' }] }));
       } finally {
         setTyping(false);
@@ -362,6 +373,16 @@ export function MessageBubble({ message, onAction, tools }: { message: AgentMess
         {message.errorCode === 'LLM_NOT_CONFIGURED' && (
           <p>
             <Link to="/settings/llm">설정 &gt; LLM</Link> 에서 모델을 연결하세요
+          </p>
+        )}
+        {message.errorCode === 'UPSTREAM_401' && (
+          <p>
+            <Link to="/settings/llm">설정 &gt; LLM</Link> 에서 API 키를 확인하세요
+          </p>
+        )}
+        {message.errorCode === 'UPSTREAM_404' && (
+          <p>
+            <Link to="/settings/llm">설정 &gt; LLM</Link> 에서 모델 이름과 주소를 확인하세요
           </p>
         )}
         {message.tasks && message.tasks.length > 0 && (

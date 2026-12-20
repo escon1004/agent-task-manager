@@ -111,7 +111,7 @@ async function handleMessage(req: IncomingMessage, res: ServerResponse) {
         writeEvent(res, 'error', { code, message });
         res.end();
       }
-    } else sendJson(res, code === 'LLM_UNAVAILABLE' ? 502 : 500, errorBody(code, message));
+    } else sendJson(res, code === 'LLM_UNAVAILABLE' || code.startsWith('UPSTREAM_') ? 502 : 500, errorBody(code, message));
   }
 }
 

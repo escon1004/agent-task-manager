@@ -1091,7 +1091,7 @@ event: done
 data: {"message": AgentMessage, "conversation": {"id", "title", "lastMessageAt"}}   ← tasks, actions, usedMemoryIds가 채워진 최종본
 
 event: error
-data: {"code": "LLM_UNAVAILABLE", "message": "모델 서버에 연결할 수 없어요"}
+data: {"code": "UPSTREAM_401", "message": "모델 API 키가 올바르지 않아요 (401). 설정 > LLM에서 API 키를 확인해 주세요."}
 ```
 
 `tool` 이벤트: 도구가 실행되는 동안 "입력 중" 점 옆에 짧은 상태 줄을 보여 줍니다. `label`이 없으면 프런트가 이름으로 바꿉니다 (`search_tasks` → "Task 검색 중…", `get_members` → "팀원 현황 확인 중…", `get_schedule` → "일정 확인 중…", `recall_memory` → "기억 확인 중…", `notify` → "알림 보내는 중…"). `end`가 오면 지웁니다.
@@ -1100,7 +1100,9 @@ data: {"code": "LLM_UNAVAILABLE", "message": "모델 서버에 연결할 수 없
 | 상태 | code | 화면 |
 |---|---|---|
 | 409 | `LLM_NOT_CONFIGURED` | 패널에 "설정 > LLM 에서 모델을 연결하세요" + 링크 |
-| 502 | `LLM_UNAVAILABLE` | 말풍선에 오류 문구, 다시 보내기 가능 |
+| 502 | `UPSTREAM_401` | API 키 오류 문구 + 설정 > LLM 링크 |
+| 502 | `UPSTREAM_404` | 모델 이름·Base URL 오류 문구 + 설정 > LLM 링크 |
+| 502 | `LLM_UNAVAILABLE` | 모델 서버 연결 실패 문구, 다시 보내기 가능 |
 | 429 | `RATE_LIMITED` | |
 
 ### 13.3 제안 실행 — P1

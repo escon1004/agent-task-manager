@@ -209,6 +209,21 @@ async function main() {
     check('viewer: tool error explained, no proposal', v4.done?.message.actions.length === 0 && /권한/.test(v4.done?.message.content ?? ''), v4.done?.message);
 
     console.log('\nerrors');
+    state.errorStatus = 401;
+    const unauthorized = await sse(LLM_AGENT, ADMIN, body(ADMIN, '지연된 거 알려줘'));
+    check('upstream 401 → SSE UPSTREAM_401', unauthorized.error?.code === 'UPSTREAM_401', unauthorized.events);
+    state.errorStatus = 404;
+    const missingModel = await sse(LLM_AGENT, ADMIN, body(ADMIN, '지연된 거 알려줘'));
+    check('upstream 404 → SSE UPSTREAM_404', missingModel.error?.code === 'UPSTREAM_404', missingModel.events);
+    state.errorStatus = 401;
+    const jsonUnauthorized = await fetch(`http://localhost:${LLM_AGENT}/v1/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${ADMIN}` },
+      body: JSON.stringify(body(ADMIN, '지연된 거 알려줘')),
+    });
+    const jsonError = await jsonUnauthorized.json() as any;
+    check('upstream 401 → JSON 502 with error code', jsonUnauthorized.status === 502 && jsonError.error?.code === 'UPSTREAM_401', { status: jsonUnauthorized.status, body: jsonError });
+    state.errorStatus = undefined;
     state.configured = false;
     const nc = await sse(LLM_AGENT, ADMIN, body(ADMIN, '지연된 거 알려줘'));
     check('AGENT_MODE=llm without settings → error LLM_NOT_CONFIGURED', nc.error?.code === 'LLM_NOT_CONFIGURED', nc.events);

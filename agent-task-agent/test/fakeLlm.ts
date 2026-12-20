@@ -8,6 +8,8 @@ import { createServer, type Server } from 'node:http';
 
 export interface FakeState {
   configured: boolean;
+  /** Return an upstream error from the model endpoint for error-classification tests. */
+  errorStatus?: number;
   requests: any[];
   /** Delay between a streamed tool call's first chunk (id + name) and its argument chunks, like a real model. */
   argDelayMs: number;
@@ -94,6 +96,11 @@ export function startFake(port: number): Promise<{ server: Server; state: FakeSt
     if (req.url === '/v1/chat/completions') {
       const body = JSON.parse(raw);
       state.requests.push(body);
+      if (state.errorStatus) {
+        res.writeHead(state.errorStatus, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: state.errorStatus === 401 ? 'Invalid API key' : 'The model does not exist' } }));
+        return;
+      }
       const d = decide(body);
       const usage = { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 };
       const toolCalls = d.toolCalls?.map((tc, i) => ({ index: i, id: `call_${Date.now()}_${i}`, type: 'function', function: { name: tc.name, arguments: JSON.stringify(tc.args) } }));
