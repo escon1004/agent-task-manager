@@ -38,6 +38,7 @@ const Task = z.object({
   group: z.enum(TASK_GROUPS),
   status: z.enum(TASK_STATUSES),
   priority: z.enum(PRIORITIES),
+  parentId: nullable(z.string()).describe('parent task id; null for a top-level task'),
   assigneeId: z.string(),
   participantIds: z.array(z.string()),
   startDate: date,
@@ -67,6 +68,8 @@ const ChecklistItem = z.object({
 
 const TaskDetail = Task.extend({
   description: z.string(),
+  subtasks: z.array(Task).describe('sub-tasks of this task, in board order'),
+  parent: nullable(z.object({ id: z.string(), title: z.string(), status: z.enum(TASK_STATUSES) })),
   checklist: z.array(ChecklistItem),
   createdBy: nullable(z.string()),
   createdAt: instant,

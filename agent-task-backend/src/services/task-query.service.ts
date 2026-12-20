@@ -11,6 +11,7 @@ export const MAX_TASKS = 1000;
 export interface TaskFilters {
   status?: string[];
   memberId?: string;
+  parentId?: string;
   assigneeId?: string;
   label?: string;
   from?: string;
@@ -54,6 +55,7 @@ export class TaskQueryService {
     if (f.status?.length) where.status = { in: f.status };
     if (f.label) where.label = f.label;
     if (f.assigneeId) where.assigneeId = f.assigneeId;
+    if (f.parentId) where.parentId = f.parentId;
     if (f.memberId) where.OR = [{ assigneeId: f.memberId }, { participants: { some: { userId: f.memberId } } }];
     if (f.q) where.searchText = { contains: f.q.toLowerCase() };
     if (f.dueFrom || f.dueTo) where.endDate = { ...(f.dueFrom ? { gte: f.dueFrom } : {}), ...(f.dueTo ? { lte: f.dueTo } : {}) };

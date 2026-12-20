@@ -40,6 +40,7 @@ export function toTask(t: TaskRow, today: string) {
     group: t.group,
     status: t.status,
     priority: t.priority,
+    parentId: t.parentId ?? null,
     assigneeId: t.assigneeId,
     participantIds: t.participants.map((p) => p.userId),
     startDate: t.startDate,

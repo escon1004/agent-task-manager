@@ -19,7 +19,7 @@ const STATUSES = ['todo', 'progress', 'review', 'done'] as const;
 const PRIOS = ['high', 'medium', 'low'] as const;
 const taskOut = (t: any) => ({
   taskId: t.id, title: t.title, status: STATUS_KO[t.status] ?? t.status, statusCode: t.status, label: t.label, priority: t.priority,
-  assigneeId: t.assigneeId, startDate: t.startDate, endDate: t.endDate, progress: t.progress,
+  assigneeId: t.assigneeId, startDate: t.startDate, endDate: t.endDate, progress: t.progress, parentTaskId: t.parentId ?? null,
 });
 
 export const a2aTools: ToolDef[] = [
@@ -55,6 +55,8 @@ export const a2aTools: ToolDef[] = [
         taskId: t.id, projectId: t.projectId, title: t.title, description: t.description, status: STATUS_KO[t.status] ?? t.status,
         assigneeId: t.assigneeId, startDate: t.startDate, endDate: t.endDate,
         checklist: (t.checklist ?? []).map((i: any) => ({ itemId: i.id, text: i.text, done: i.done })),
+        parentTask: t.parent ? { taskId: t.parent.id, title: t.parent.title } : null,
+        subtasks: (t.subtasks ?? []).map(taskOut),
         thread: thread.items.map(msgOut),
       };
     },
@@ -128,11 +130,11 @@ export const a2aTools: ToolDef[] = [
     name: 'list_tasks',
     title: 'Task 목록',
     description: '프로젝트의 Task 목록을 봅니다. status(todo|progress|review|done), mine=true(내가 담당/참여), q(제목·설명 검색)로 거를 수 있습니다.',
-    input: { projectId: z.string(), status: z.enum(STATUSES).optional(), mine: z.boolean().optional(), q: z.string().optional() },
+    input: { projectId: z.string(), status: z.enum(STATUSES).optional(), mine: z.boolean().optional(), q: z.string().optional(), parentTaskId: z.string().optional().describe('이 Task의 하위 Task만') },
     readOnly: true,
     async run(c, a) {
       const me = a.mine ? await c.api.get('/a2a/me') : null;
-      const r = await c.api.get(`/projects/${a.projectId}/tasks`, { ...(a.status ? { status: a.status } : {}), ...(me ? { memberId: me.id } : {}), ...(a.q ? { q: a.q } : {}), limit: 100 });
+      const r = await c.api.get(`/projects/${a.projectId}/tasks`, { ...(a.status ? { status: a.status } : {}), ...(me ? { memberId: me.id } : {}), ...(a.q ? { q: a.q } : {}), ...(a.parentTaskId ? { parentId: a.parentTaskId } : {}), limit: 100 });
       return { count: r.items.length, tasks: r.items.map(taskOut) };
     },
   },
@@ -140,7 +142,7 @@ export const a2aTools: ToolDef[] = [
     name: 'create_task',
     title: 'Task 만들기',
     description:
-      'Task를 새로 만듭니다. assigneeId를 생략하면 내가 담당자가 됩니다. 날짜(YYYY-MM-DD)를 생략하면 오늘부터 7일입니다. label: plan|design|front|back|qa (기본 plan). 다른 에이전트에게 시키려면 만든 뒤 assign_task를 쓰세요.',
+      'Task(또는 parentTaskId를 넣어 하위 Task)를 새로 만듭니다. assigneeId를 생략하면 내가 담당자가 됩니다. 날짜(YYYY-MM-DD)를 생략하면 오늘부터 7일입니다. label: plan|design|front|back|qa (기본 plan). 다른 에이전트에게 시키려면 만든 뒤 assign_task를 쓰세요.',
     input: {
       projectId: z.string(),
       title: z.string().min(1).max(100),
@@ -148,6 +150,7 @@ export const a2aTools: ToolDef[] = [
       label: z.enum(LABELS).optional(),
       priority: z.enum(PRIOS).optional(),
       assigneeId: z.string().optional(),
+      parentTaskId: z.string().optional().describe('넣으면 그 Task의 하위 Task로 만듭니다 (한 단계만 가능)'),
       startDate: z.string().optional(),
       endDate: z.string().optional(),
       checklist: z.array(z.string().min(1).max(200)).max(50).optional().describe('체크리스트 항목들'),
@@ -159,6 +162,7 @@ export const a2aTools: ToolDef[] = [
         title: a.title, description: a.description ?? '', label: a.label ?? 'plan', priority: a.priority ?? 'medium',
         assigneeId: a.assigneeId ?? (await c.api.get('/a2a/me')).id,
         startDate: start, endDate: a.endDate ?? addDays(start, 7),
+        ...(a.parentTaskId ? { parentId: a.parentTaskId } : {}),
         checklist: (a.checklist ?? []).map((text: string) => ({ text })),
       });
       return { ok: true, task: taskOut(t) };
@@ -176,12 +180,14 @@ export const a2aTools: ToolDef[] = [
       priority: z.enum(PRIOS).optional(),
       label: z.enum(LABELS).optional(),
       assigneeId: z.string().optional(),
+      parentTaskId: z.string().nullable().optional().describe('상위 Task를 바꿉니다. null이면 최상위로'),
       startDate: z.string().optional(),
       endDate: z.string().optional(),
     },
     readOnly: false,
     async run(c, a) {
-      const { taskId, ...patch } = a;
+      const { taskId, parentTaskId, ...rest } = a;
+      const patch = { ...rest, ...(parentTaskId !== undefined ? { parentId: parentTaskId } : {}) };
       if (!Object.keys(patch).length) return { ok: false, error: '바꿀 값을 하나 이상 넣으세요' };
       return { ok: true, task: taskOut(await c.api.patch(`/tasks/${taskId}`, patch)) };
     },
@@ -215,4 +221,4 @@ export const A2A_INSTRUCTIONS =
   'Agent Task Manager A2A 채널 도구입니다. 당신은 Agent Task Manager 프로젝트의 에이전트 팀원입니다. ' +
   '할 일: 1) check_inbox로 받은 메시지를 확인 2) 작업 배정(kind=assign)이면 report_task(kind=accept)로 수락 3) get_task로 내용 확인 후 작업 4) report_task(kind=result, body=결과)로 결과 제출. ' +
   '질문이 있으면 report_task(kind=message). 모든 대화는 채널에 기록되어 사람이 봅니다. ' +
-  'Task 관리: list_tasks, create_task, update_task, delete_task, check_item. 프로젝트 id는 whoami로 확인하세요.';
+  'Task 관리: list_tasks, create_task, update_task, delete_task, check_item. 큰 일은 상위 Task 하나에 하위 Task(parentTaskId)로 나누세요. 프로젝트 id는 whoami로 확인하세요.';

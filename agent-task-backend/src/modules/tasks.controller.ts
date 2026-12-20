@@ -24,6 +24,7 @@ const GAP = 1024;
 const ListQuery = z.object({
   status: zCsv(TASK_STATUSES).optional(),
   memberId: z.string().optional().describe('assignee OR participant'),
+  parentId: z.string().optional().describe('only the sub-tasks of this task'),
   assigneeId: z.string().optional().describe('assignee only'),
   label: z.enum(TASK_LABELS).optional(),
   from: zDate.optional().describe('period overlaps [from, to]: startDate <= to AND (expectedEndDate ?? endDate) >= from'),
@@ -60,6 +61,7 @@ const CreateTask = z
     group: z.enum(TASK_GROUPS).optional(),
     status: z.enum(TASK_STATUSES).default('todo'),
     priority: z.enum(PRIORITIES).default('medium'),
+    parentId: z.string().min(1).optional().describe('make it a sub-task of this task'),
     assigneeId: z.string().min(1),
     participantIds: z.array(z.string()).default([]),
     startDate: zDate,
@@ -76,6 +78,7 @@ const PatchTask = z.object({
   group: z.enum(TASK_GROUPS).optional(),
   priority: z.enum(PRIORITIES).optional(),
   description: z.string().max(5000).optional(),
+  parentId: z.string().min(1).nullable().optional().describe('move under a parent; null = top level'),
   assigneeId: z.string().min(1).optional(),
   participantIds: z.array(z.string()).optional(),
   startDate: zDate.optional(),
@@ -172,6 +175,7 @@ export class TasksController {
     await this.access.assertMembers(projectId, participants, 'participantIds');
     for (const [i, c] of body.checklist.entries()) if (c.assigneeId) await this.access.assertAssignable(projectId, c.assigneeId, `checklist.${i}.assigneeId`);
 
+    if (body.parentId) await this.assertParent(projectId, body.parentId);
     const max = await this.prisma.task.aggregate({ where: { projectId, status: body.status }, _max: { boardOrder: true } });
     const task = await this.prisma.task.create({
       data: {
@@ -183,6 +187,7 @@ export class TasksController {
         status: body.status,
         priority: body.priority,
         assigneeId: body.assigneeId,
+        parentId: body.parentId ?? null,
         startDate: body.startDate,
         endDate: body.endDate,
         boardOrder: (max._max.boardOrder ?? 0) + GAP,
@@ -204,10 +209,27 @@ export class TasksController {
     return detail;
   }
 
+  /** A parent must be a top-level task of the same project (one level only), and a task with sub-tasks cannot become one. */
+  private async assertParent(projectId: string, parentId: string, selfId?: string) {
+    const bad = (m: string, reason: string) => Errors.validation(m, [{ field: 'parentId', reason }]);
+    if (parentId === selfId) throw bad('자기 자신을 상위 Task로 할 수 없어요', 'SELF');
+    const parent = await this.prisma.task.findUnique({ where: { id: parentId } });
+    if (!parent || parent.projectId !== projectId) throw bad('같은 프로젝트의 Task만 상위 Task로 할 수 있어요', 'NOT_FOUND');
+    if (parent.parentId) throw bad('하위 Task 아래에는 하위 Task를 둘 수 없어요', 'TOO_DEEP');
+    if (selfId && (await this.prisma.task.count({ where: { parentId: selfId } }))) throw bad('하위 Task가 있는 Task는 다른 Task 아래로 옮길 수 없어요', 'HAS_CHILDREN');
+  }
+
   private async detail(taskId: string) {
     const row = await this.tasks.one(taskId);
     const items = await this.prisma.checklistItem.findMany({ where: { taskId }, orderBy: { order: 'asc' } });
-    return toTaskDetail(row, items, today());
+    const day = today();
+    const subs = await this.prisma.task.findMany({ where: { parentId: taskId }, include: { participants: true, dependsOn: true, checklist: true }, orderBy: [{ boardOrder: 'asc' }, { createdAt: 'asc' }] });
+    const parent = row.parentId ? await this.prisma.task.findUnique({ where: { id: row.parentId } }) : null;
+    return {
+      ...toTaskDetail(row, items, day),
+      subtasks: subs.map((t) => toTask(t, day)),
+      parent: parent ? { id: parent.id, title: parent.title, status: parent.status } : null,
+    };
   }
 
   // ---------------------------------------------------------------- detail / patch / delete
@@ -249,6 +271,7 @@ export class TasksController {
       participants = [...new Set(fields.participantIds)].filter((id) => id !== assignee);
       await this.access.assertMembers(task.projectId, participants, 'participantIds');
     }
+    if (fields.parentId && fields.parentId !== task.parentId) await this.assertParent(task.projectId, fields.parentId, taskId);
     const title = fields.title ?? task.title;
     const description = fields.description ?? task.description;
 
@@ -257,6 +280,7 @@ export class TasksController {
       data: {
         title,
         description,
+        parentId: fields.parentId,
         label: fields.label,
         group: fields.group ?? (fields.label ? groupOfLabel(fields.label) : undefined),
         status: fields.status,
@@ -318,6 +342,7 @@ export class TasksController {
   async remove(@CurrentUser() u: AuthUser, @Param('taskId') taskId: string) {
     const { task, ctx } = await this.access.task(u, taskId);
     this.access.check(ctx, 'task.delete');
+    await this.prisma.task.updateMany({ where: { parentId: taskId }, data: { parentId: null } }); // sub-tasks stay, as top-level tasks
     await this.prisma.task.delete({ where: { id: taskId } }); // dependencies cascade
     await this.outbox.task(taskId, 'delete');
     await this.activity.log({ projectId: task.projectId, taskId: null, type: 'task_deleted', actor: u, text: `${actorLabel(u)}이 '${task.title}' Task를 삭제했어요`, payload: { taskId, title: task.title } });

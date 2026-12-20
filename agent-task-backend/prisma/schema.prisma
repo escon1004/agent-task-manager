@@ -173,6 +173,8 @@ model Task {
   startDate       String
   endDate         String
   expectedEndDate String?
+  /// parent task (one level: a sub-task cannot have sub-tasks)
+  parentId        String?
   boardOrder      Float    @default(0)
   searchText      String   @default("")
   createdById     String?
@@ -187,6 +189,7 @@ model Task {
 
   @@index([projectId, status, boardOrder])
   @@index([assigneeId])
+  @@index([parentId])
 }
 
 model TaskParticipant {
