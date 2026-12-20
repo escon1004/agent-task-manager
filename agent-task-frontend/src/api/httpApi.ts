@@ -221,6 +221,20 @@ export const httpApi: Api = {
     });
     return toProject(p);
   },
+  async updateProject(projectId, patch) {
+    const body: { name?: string; description?: string; startDate?: string; endDate?: string; color?: string } = {};
+    if (patch.name !== undefined) body.name = patch.name;
+    if (patch.description !== undefined) body.description = patch.description;
+    if (patch.start !== undefined) body.startDate = patch.start;
+    if (patch.end !== undefined) body.endDate = patch.end;
+    if (patch.color !== undefined) body.color = patch.color;
+    const p = await request<ProjectDto>(`/projects/${projectId}`, { method: 'PATCH', body, quiet: true });
+    return toProject(p);
+  },
+  async deleteProject(projectId) {
+    await request(`/projects/${projectId}/archive`, { method: 'POST', quiet: true });
+    await request(`/projects/${projectId}`, { method: 'DELETE', quiet: true });
+  },
   async touchProject(projectId: string) {
     await request(`/projects/${projectId}/open`, { method: 'POST', quiet: true }).catch(() => undefined);
     return true;
