@@ -35,7 +35,8 @@ services:
       - ./data:/app/agent-task-backend/.data
     networks:
       default: {}
-      web: {}
+      web:
+        aliases: ["${WEB_ALIAS:-agent-task-backend}"] # the box's Caddy upstream name (set WEB_ALIAS in .env while Caddy still uses the old one)
       back: {}
 
   agent-task-agent:

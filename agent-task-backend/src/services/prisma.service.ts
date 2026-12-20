@@ -1,7 +1,8 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import Redis from 'ioredis';
-import { RedisStore } from '../store/redis-store';
+import { loadIntoRedis } from '../store/load';
+import { K, RedisStore } from '../store/redis-store';
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
@@ -48,7 +49,15 @@ export const prismaProvider = {
       void sync.run();
       for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => void sync.stop().finally(() => process.exit(0)));
       (store as any).sync = sync;
-    } else log.warn('PG_DATABASE_URL not set: Redis only, nothing is persisted to Postgres');
+    } else {
+      log.warn('PG_DATABASE_URL not set: Redis only, nothing is persisted to Postgres');
+      // first start without Postgres: take the SQLite file so the service does not come up empty
+      if (!(await store.redis.hexists(K.meta, 'loaded_at')) && (process.env.DATABASE_URL ?? '').startsWith('file:')) {
+        const sqlite = new PrismaClient();
+        log.log(`startup load: ${await loadIntoRedis(store, sqlite, { flush: true, seq: 0 })} rows from SQLite`);
+        await sqlite.$disconnect();
+      }
+    }
     return store as unknown as PrismaService;
   },
 };
