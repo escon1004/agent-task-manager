@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { ChannelMessage } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
@@ -80,6 +80,7 @@ export class A2aController {
         color: AGENT_COLORS[handle.length % AGENT_COLORS.length], searchText: `${body.name} ${handle}`.toLowerCase(),
       },
     });
+    if (agent.status !== 'active') agent = await this.prisma.user.update({ where: { id: agent.id }, data: { status: 'active' } }); // deleted earlier, registered again
     await this.prisma.projectMember.upsert({
       where: { projectId_userId: { projectId, userId: agent.id } },
       create: { projectId, userId: agent.id, role: body.role },
@@ -98,6 +99,23 @@ export class A2aController {
     await this.access.require(u, projectId, 'view.boards');
     const rows = await this.prisma.projectMember.findMany({ where: { projectId, user: { kind: 'agent' } }, include: { user: true } });
     return { items: rows.map((m) => ({ id: m.user.id, name: m.user.name, handle: m.user.email.split('@')[0].split('.')[0], role: m.role, job: m.user.job })) };
+  }
+
+  @Delete('projects/:projectId/agents/:agentId')
+  @HttpCode(204)
+  @Doc({ summary: '에이전트 삭제 — 프로젝트에서 빼고, 다른 프로젝트에 없으면 키도 폐기', permission: 'member.remove', status: 204 })
+  async removeAgent(@CurrentUser() u: AuthUser, @Param('projectId') projectId: string, @Param('agentId') agentId: string) {
+    await this.access.require(u, projectId, 'member.remove');
+    const member = await this.prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: agentId } }, include: { user: true } });
+    if (!member || member.user.kind !== 'agent') throw Errors.notFound('에이전트');
+    await this.prisma.projectMember.delete({ where: { id: member.id } });
+    // keys belong to the agent, not to one project: revoke them only when it is left with no project
+    if (!(await this.prisma.projectMember.count({ where: { userId: agentId } }))) {
+      await this.prisma.agentKey.deleteMany({ where: { userId: agentId } });
+      await this.prisma.user.update({ where: { id: agentId }, data: { status: 'inactive' } });
+    }
+    await this.activity.log({ projectId, type: 'member_removed', actor: u, text: `${actorLabel(u)}이 에이전트 ${member.user.name}을(를) 삭제했어요`, payload: { agentId } });
+    this.events.emit({ projectId, type: 'member.updated', data: { removed: agentId } });
   }
 
   @Get('a2a/me')

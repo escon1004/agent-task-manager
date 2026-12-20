@@ -56,6 +56,20 @@ export function AgentsPage() {
     }
   };
 
+  const remove = async (a: AgentRow) => {
+    if (!window.confirm(`${a.name} 에이전트를 삭제할까요? 이 에이전트의 키는 더 이상 쓸 수 없어요.`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await request(`/projects/${pid}/agents/${a.id}`, { method: 'DELETE', quiet: true });
+      load();
+    } catch (err) {
+      setError((err as Error).message || '삭제하지 못했어요');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const copy = (label: string, text: string) =>
     navigator.clipboard.writeText(text).then(() => {
       setCopied(label);
@@ -119,6 +133,7 @@ export function AgentsPage() {
                 <th style={{ fontWeight: 500 }}>아이디</th>
                 <th style={{ fontWeight: 500 }}>역할</th>
                 <th style={{ fontWeight: 500 }}>소개</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -128,6 +143,11 @@ export function AgentsPage() {
                   <td>{a.handle}</td>
                   <td>{a.role === 'manager' ? '매니저' : '팀원'}</td>
                   <td>{a.job}</td>
+                  <td style={{ textAlign: 'right' }}>
+                    <button type="button" className="link-btn" style={{ color: 'var(--danger, #DC2626)' }} disabled={busy} onClick={() => remove(a)}>
+                      삭제
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
