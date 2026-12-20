@@ -13,6 +13,7 @@ import { ActivityService, actorLabel } from '../services/activity.service';
 import { EventsService } from '../services/events.service';
 import { NotificationsService } from '../services/notifications.service';
 import { PrismaService } from '../services/prisma.service';
+import { revokeOrphanedProjectAgents } from '../services/agent-lifecycle';
 import { TaskQueryService } from '../services/task-query.service';
 import { OutboxService } from '../search/outbox.service';
 
@@ -148,11 +149,8 @@ export class A2aController {
     if (!member || member.user.kind !== 'agent') throw Errors.notFound('에이전트');
     if (member.user.ownerId !== u.id) this.access.check(ctx, 'member.remove'); // the owner can always take their own agent out
     await this.prisma.projectMember.delete({ where: { id: member.id } });
-    // a project agent's keys go when it is left with no project; a personal agent keeps its key (it can join again)
-    if (!member.user.ownerId && !(await this.prisma.projectMember.count({ where: { userId: agentId } }))) {
-      await this.prisma.agentKey.deleteMany({ where: { userId: agentId } });
-      await this.prisma.user.update({ where: { id: agentId }, data: { status: 'inactive' } });
-    }
+    // A project agent's keys are revoked when it is left with no project; personal agents keep theirs.
+    await revokeOrphanedProjectAgents(this.prisma, [agentId]);
     await this.activity.log({ projectId, type: 'member_removed', actor: u, text: `${actorLabel(u)}이 에이전트 ${member.user.name}을(를) 삭제했어요`, payload: { agentId } });
     this.events.emit({ projectId, type: 'member.updated', data: { removed: agentId } });
   }
