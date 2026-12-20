@@ -12,6 +12,7 @@ export const WORK: NavItem[] = [
   { to: '/kanban', label: '칸반 보드', icon: 'kanban' },
   { to: '/gantt', label: '간트 차트', icon: 'gantt' },
   { to: '/my-tasks', label: '내 작업', icon: 'mytask' },
+  { to: '/docs', label: '문서·채널', icon: 'agent' },
 ];
 export const TEAM: NavItem[] = [
   { to: '/members', label: '팀원 관리', icon: 'team' },

@@ -3,6 +3,7 @@ import { AgentProvider } from './components/chat/AgentChat';
 import { AppShell } from './components/layout/AppShell';
 import { NewProjectModal } from './components/project/NewProjectModal';
 import { AgentsPage } from './pages/AgentsPage';
+import { DocsPage } from './pages/DocsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { GanttPage } from './pages/GanttPage';
 import { KanbanPage } from './pages/KanbanPage';
@@ -55,6 +56,7 @@ export default function App() {
         <Route path="/my-tasks" element={<MyTasksPage />} />
         <Route path="/members" element={<MembersPage />} />
         <Route path="/agents" element={<AgentsPage />} />
+        <Route path="/docs" element={<DocsPage />} />
         <Route path="/project" element={<ProjectSettingsPage />} />
         <Route path="/permissions" element={<PermissionsPage />} />
         <Route path="/settings" element={<SettingsPage />} />

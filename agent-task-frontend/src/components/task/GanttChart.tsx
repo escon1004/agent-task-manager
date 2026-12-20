@@ -60,6 +60,12 @@ function Bar({ t, range, dayW, color, soft, onOpen, mobile }: { t: Task; range: 
   );
 }
 
+/** sub-tasks right under their parent (when the parent is in the same list); everything else keeps its order */
+function nest(list: Task[]): Task[] {
+  const ids = new Set(list.map((t) => t.id));
+  return list.filter((t) => !t.parentId || !ids.has(t.parentId)).flatMap((p) => [p, ...list.filter((c) => c.parentId === p.id)]);
+}
+
 /** "12월 15일~" for the week that starts `offset` days into the range */
 function weekLabel(start: string, offset: number) {
   const d = toDate(start);
@@ -108,7 +114,7 @@ export function GanttChart({ tasks, range, dayW, onOpen }: { tasks: Task[]; rang
     let y = 0;
     const rows: ({ kind: 'group'; g: (typeof GROUPS)[number]; y: number } | { kind: 'task'; t: Task; g: (typeof GROUPS)[number]; y: number })[] = [];
     for (const g of GROUPS) {
-      const ts = tasks.filter((t) => t.group === g.key);
+      const ts = nest(tasks.filter((t) => t.group === g.key));
       if (!ts.length) continue;
       rows.push({ kind: 'group', g, y });
       y += GROUP_ROW;
@@ -165,6 +171,7 @@ export function GanttChart({ tasks, range, dayW, onOpen }: { tasks: Task[]; rang
                 ) : (
                   <div key={r.t.id} className={`g-task ${delayDays(r.t) ? 'late' : ''}`} style={{ height: ROW }}>
                     <button type="button" className="g-task-name" onClick={() => onOpen(r.t)}>
+                      {r.t.parentId ? <span className="muted" style={{ marginLeft: 12, marginRight: 4 }}>↳</span> : null}
                       {r.t.title}
                     </button>
                     <Avatar user={userById(r.t.assigneeId)} size={18} />
@@ -217,7 +224,7 @@ export function MobileGantt({ tasks, range, dayW, onOpen }: { tasks: Task[]; ran
   const { userById } = useApp();
   const width = range.days * dayW;
   const todayX = dayDiff(range.start, TODAY) * dayW + dayW / 2;
-  const ordered = GROUPS.flatMap((g) => tasks.filter((t) => t.group === g.key).map((t) => ({ t, g })));
+  const ordered = GROUPS.flatMap((g) => nest(tasks.filter((t) => t.group === g.key)).map((t) => ({ t, g })));
   const MROW = 46;
   return (
     <div className="m-gantt">
@@ -233,7 +240,7 @@ export function MobileGantt({ tasks, range, dayW, onOpen }: { tasks: Task[]; ran
               // keep the label inside the chart: right-align when the bar sits near the right edge
               const leftPx = Math.max(0, s * dayW);
               const alignRight = leftPx > width * 0.55;
-              const name = `${t.title}${late ? ` · D+${late}` : alignRight ? '' : ` · ${userById(t.assigneeId)?.name ?? ''}`}`;
+              const name = `${t.parentId ? '↳ ' : ''}${t.title}${late ? ` · D+${late}` : alignRight ? '' : ` · ${userById(t.assigneeId)?.name ?? ''}`}`;
               return (
                 <Fragment key={t.id}>
                   <div className="m-g-row" style={{ top: i * MROW + 6, height: MROW }}>
