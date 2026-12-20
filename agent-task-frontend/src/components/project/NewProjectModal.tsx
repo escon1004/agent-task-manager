@@ -24,6 +24,7 @@ export function NewProjectModal() {
   );
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   useEffect(() => {
     if (!me) return;
@@ -53,9 +54,15 @@ export function NewProjectModal() {
     const members = me
       ? [{ userId: me.id, role: 'admin' as Role }, ...team.filter((member) => member.userId !== me.id)]
       : team;
-    await createProject({ name: name.trim(), description: desc, start, end, color, members });
-    setBusy(false);
-    navigate('/dashboard', { replace: true });
+    setSubmitError('');
+    try {
+      await createProject({ name: name.trim(), description: desc, start, end, color, members });
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setSubmitError((err as Error).message || '프로젝트를 만들지 못했어요');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -169,6 +176,7 @@ export function NewProjectModal() {
           </div>
         </div>
         <footer className="modal-foot">
+          {submitError && <span className="field-error" role="alert" style={{ marginRight: 'auto' }}>{submitError}</span>}
           <Button variant="secondary" onClick={close}>
             취소
           </Button>

@@ -73,7 +73,7 @@ export class UsersController {
     const users = await this.prisma.user.findMany({
       where: {
         workspaceId: u.workspaceId,
-        status: { not: 'disabled' },
+        status: { notIn: ['disabled', 'inactive'] }, // inactive = a deleted agent: it cannot be picked any more
         ...(q.q ? { searchText: { contains: q.q.toLowerCase() } } : {}),
         ...(q.excludeProjectId ? { memberships: { none: { projectId: q.excludeProjectId } } } : {}),
       },
