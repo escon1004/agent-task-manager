@@ -1,8 +1,9 @@
 # Agent Task Manager production deploy (task.bluestar.games, shared Tencent Lighthouse box with Crusader).
 # Run: Actions -> deploy -> Run workflow (or: gh workflow run deploy.yml)
-# 1) build the image here (deploy/Dockerfile) and ship it with docker save, so the server never builds
-# 2) upload image + compose to /tmp, run deploy/remote-deploy.sh (docker load, compose project "agent-task" in /opt/agent-task)
-# 3) check https://task.bluestar.games/api/v1/health through Caddy
+# 1) build the app here (frontend dist, backend dist) and pack it with the source: a few MB
+# 2) dependency image (deploy/Dockerfile.deps): built and shipped with docker save only when package files or Prisma schemas change
+# 3) upload app + compose to /tmp, run deploy/remote-deploy.sh (COPY the app onto the dependency image, compose project "agent-task" in /opt/agent-task)
+# 4) check https://task.bluestar.games/api/v1/health through Caddy
 # Needs: secret DEPLOY_SSH_KEY (ed25519, Agent Task Manager's own key), vars DEPLOY_HOST, DEPLOY_USER.
 name: deploy
 
@@ -23,11 +24,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build image
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            agent-task-frontend/package-lock.json
+            agent-task-backend/package-lock.json
+
+      - name: Build app
         run: |
-          docker build -f deploy/Dockerfile -t agent-task:latest .
-          docker save agent-task:latest | gzip -1 > agent-task-image.tar.gz
-          ls -la agent-task-image.tar.gz
+          (cd agent-task-frontend && npm ci --no-audit --no-fund && npm run build) &
+          front=$!
+          (cd agent-task-backend && npm ci --no-audit --no-fund && npx prisma generate && npx prisma generate --schema prisma/postgres/schema.prisma && npx nest build)
+          wait $front
+          mkdir -p pkg/app
+          git archive HEAD | tar -x -C pkg/app
+          rm -rf pkg/app/.github pkg/app/docs pkg/app/ui-layout
+          cp -r agent-task-frontend/dist pkg/app/agent-task-frontend/dist
+          cp -r agent-task-backend/dist pkg/app/agent-task-backend/dist
+          cp deploy/Dockerfile.app pkg/Dockerfile
+          tar -czf agent-task-app.tar.gz -C pkg .
+          ls -la agent-task-app.tar.gz
 
       - name: SSH setup
         env:
@@ -38,15 +56,32 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -t ed25519 -H "${{ vars.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
 
+      - name: Dependency image (only when package files or Prisma schemas changed)
+        env:
+          TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
+          DEPS: ${{ hashFiles('deploy/Dockerfile.deps', 'agent-task-backend/package.json', 'agent-task-backend/package-lock.json', 'agent-task-backend/prisma/schema.prisma', 'agent-task-backend/prisma/postgres/schema.prisma', 'agent-task-agent/package.json', 'agent-task-agent/package-lock.json', 'agent-task-mcp/package.json', 'agent-task-mcp/package-lock.json') }}
+        run: |
+          DEPS=$(printf '%s' "$DEPS" | cut -c1-16)
+          echo "DEPS=$DEPS" >> "$GITHUB_ENV"
+          if ssh -o BatchMode=yes "$TARGET" "sudo docker image inspect agent-task-deps:$DEPS >/dev/null 2>&1"; then
+            echo "agent-task-deps:$DEPS is already on the server"
+          else
+            docker build -f deploy/Dockerfile.deps -t "agent-task-deps:$DEPS" .
+            docker save "agent-task-deps:$DEPS" | gzip -1 > agent-task-deps.tar.gz
+            ls -la agent-task-deps.tar.gz
+            scp -o BatchMode=yes agent-task-deps.tar.gz "$TARGET:/tmp/agent-task-deps.tar.gz"
+            ssh -o BatchMode=yes "$TARGET" 'gunzip -c /tmp/agent-task-deps.tar.gz | sudo docker load; rc=$?; rm -f /tmp/agent-task-deps.tar.gz; exit $rc'
+          fi
+
       - name: Upload and run
         env:
           TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
         run: |
           sed -i 's/\r$//' deploy/remote-deploy.sh deploy/docker-compose.yml
-          scp -o BatchMode=yes agent-task-image.tar.gz "$TARGET:/tmp/agent-task-image.tar.gz"
+          scp -o BatchMode=yes agent-task-app.tar.gz "$TARGET:/tmp/agent-task-app.tar.gz"
           scp -o BatchMode=yes deploy/docker-compose.yml "$TARGET:/tmp/agent-task-compose.yml"
           scp -o BatchMode=yes deploy/remote-deploy.sh "$TARGET:/tmp/agent-task-remote-deploy.sh"
-          ssh -o BatchMode=yes "$TARGET" 'sh /tmp/agent-task-remote-deploy.sh; rc=$?; rm -f /tmp/agent-task-remote-deploy.sh; exit $rc'
+          ssh -o BatchMode=yes "$TARGET" "DEPS=$DEPS sh /tmp/agent-task-remote-deploy.sh; rc=\$?; rm -f /tmp/agent-task-remote-deploy.sh; exit \$rc"
 
       - name: Health check through Caddy
         run: |

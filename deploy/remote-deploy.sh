@@ -1,7 +1,9 @@
 #!/bin/sh
-# Runs on the server (ssh from .github/workflows/deploy.yml). Expects /tmp/agent-task-image.tar.gz and /tmp/agent-task-compose.yml.
+# Runs on the server (ssh from .github/workflows/deploy.yml). Expects DEPS, /tmp/agent-task-app.tar.gz and /tmp/agent-task-compose.yml.
 set -eu
 D=/opt/agent-task
+: "${DEPS:?DEPS (dependency image tag) not set}"
+sudo docker image inspect "agent-task-deps:$DEPS" >/dev/null 2>&1 || { echo "ERROR: agent-task-deps:$DEPS is not on this server"; exit 1; }
 # checked before anything is stopped or changed: the shared Redis this service lives on
 sudo docker network inspect crusader-back >/dev/null 2>&1 || { echo "ERROR: docker network crusader-back not found"; exit 1; }
 [ -n "$(sudo docker ps -q --filter name=services-redis --filter network=crusader-back)" ] || { echo "ERROR: services-redis is not running on crusader-back"; exit 1; }
@@ -46,10 +48,16 @@ if ! sudo grep -q "^PG_DATABASE_URL=" .env; then
   fi
   unset pw
 fi
-gunzip -c /tmp/agent-task-image.tar.gz | sudo docker load
+# app layer: a COPY on top of the dependency image that is already here (nothing is compiled or installed)
+B=$(mktemp -d /tmp/agent-task-build.XXXXXX)
+tar -xzf /tmp/agent-task-app.tar.gz -C "$B"
+sudo docker build -q --build-arg "DEPS=$DEPS" -t agent-task:latest "$B"
+rm -rf "$B"
 sudo docker compose up -d --remove-orphans
 sudo docker image prune -f --filter label=app=agent-task >/dev/null || true
-rm -f /tmp/agent-task-image.tar.gz /tmp/agent-task-compose.yml
+# dependency images of earlier package sets
+for t in $(sudo docker images agent-task-deps --format '{{.Tag}}'); do [ "$t" = "$DEPS" ] || sudo docker rmi "agent-task-deps:$t" >/dev/null 2>&1 || true; done
+rm -f /tmp/agent-task-app.tar.gz /tmp/agent-task-compose.yml
 
 ok=""
 for i in $(seq 1 40); do
