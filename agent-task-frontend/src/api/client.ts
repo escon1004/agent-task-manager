@@ -403,6 +403,29 @@ export const mockApi = {
     return delay(project);
   },
 
+  async updateProject(projectId: string, patch: { name?: string; description?: string; start?: string; end?: string; color?: string }): Promise<Project> {
+    const p = state.projects.find((x) => x.id === projectId);
+    if (!p) throw new Error('project not found');
+    if (patch.name !== undefined) {
+      p.name = patch.name;
+      p.mark = patch.name.trim()[0] ?? '?';
+    }
+    if (patch.description !== undefined) p.description = patch.description;
+    if (patch.start !== undefined) p.start = patch.start;
+    if (patch.end !== undefined) p.end = patch.end;
+    if (patch.color !== undefined) p.color = patch.color;
+    return delay(p);
+  },
+
+  async deleteProject(projectId: string): Promise<void> {
+    const index = state.projects.findIndex((x) => x.id === projectId);
+    if (index < 0) throw new Error('project not found');
+    state.projects.splice(index, 1);
+    state.members = state.members.filter((m) => m.projectId !== projectId);
+    state.tasks = state.tasks.filter((t) => t.projectId !== projectId);
+    await delay(null);
+  },
+
   async touchProject(projectId: string) {
     const p = state.projects.find((x) => x.id === projectId);
     if (p) p.lastOpenedAt = Date.now();

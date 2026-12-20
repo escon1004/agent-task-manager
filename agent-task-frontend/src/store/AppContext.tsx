@@ -21,6 +21,8 @@ interface AppState {
   logout: () => void;
   switchProject: (id: string) => void;
   createProject: (input: NewProjectInput) => Promise<Project>;
+  updateProject: (id: string, patch: { name?: string; description?: string; start?: string; end?: string; color?: string }) => Promise<Project>;
+  deleteProject: (id: string) => Promise<void>;
   toggleChecklist: (taskId: string, itemId: string) => void;
   addChecklistItem: (taskId: string, text: string) => void;
   moveTask: (taskId: string, status: TaskStatus) => void;
@@ -149,6 +151,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return p;
   }, []);
 
+  const updateProject = useCallback(async (id: string, patch: { name?: string; description?: string; start?: string; end?: string; color?: string }) => {
+    const updated = await api.updateProject(id, patch);
+    setProjects((ps) => ps.map((p) => (p.id === id ? updated : p)));
+    return updated;
+  }, []);
+
+  const deleteProject = useCallback(async (id: string) => {
+    await api.deleteProject(id);
+    const [ps, ms] = await Promise.all([api.listProjects(), api.listAllMembers()]);
+    setProjects(ps);
+    setAllMembers(ms);
+    setProjectId((current) => (current === id ? ps[0]?.id ?? '' : current));
+  }, []);
+
   const patchTask = (taskId: string, fn: (t: Task) => Task) => setTasks((ts) => ts.map((t) => (t.id === taskId ? fn(t) : t)));
 
   const toggleChecklist = useCallback((taskId: string, itemId: string) => {
@@ -219,12 +235,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       logout,
       switchProject,
       createProject,
+      updateProject,
+      deleteProject,
       toggleChecklist,
       addChecklistItem,
       moveTask,
       changeRole,
     }),
-    [ready, authed, me, users, projects, projectId, allMembers, tasks, tasksProjectId, userById, myRoleIn, login, logout, switchProject, createProject, toggleChecklist, addChecklistItem, moveTask, changeRole],
+    [ready, authed, me, users, projects, projectId, allMembers, tasks, tasksProjectId, userById, myRoleIn, login, logout, switchProject, createProject, updateProject, deleteProject, toggleChecklist, addChecklistItem, moveTask, changeRole],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

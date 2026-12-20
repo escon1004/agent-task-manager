@@ -12,6 +12,7 @@ import { MembersPage } from './pages/MembersPage';
 import { AgentPage, MyTasksPage } from './pages/MiscPages';
 import { SettingsPage } from './pages/SettingsPage';
 import { PermissionsPage } from './pages/PermissionsPage';
+import { ProjectSettingsPage } from './pages/ProjectSettingsPage';
 import { useApp } from './store/AppContext';
 import { LlmProvider } from './store/LlmContext';
 
@@ -54,6 +55,7 @@ export default function App() {
         <Route path="/my-tasks" element={<MyTasksPage />} />
         <Route path="/members" element={<MembersPage />} />
         <Route path="/agents" element={<AgentsPage />} />
+        <Route path="/project" element={<ProjectSettingsPage />} />
         <Route path="/permissions" element={<PermissionsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/settings/:tab" element={<SettingsPage />} />
