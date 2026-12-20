@@ -57,6 +57,31 @@ services:
       FRONTEND_URL: https://task.bluestar.games
     depends_on: [mento-backend]
 
+  mento-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mento
+      POSTGRES_USER: mento
+      POSTGRES_PASSWORD: ${MENTO_PG_PASSWORD:?set in /opt/mento/.env}
+    volumes:
+      - ./pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mento -d mento"]
+      interval: 5s
+      retries: 20
+
+  mento-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - ./redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
 networks:
   web:
     external: true
