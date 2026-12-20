@@ -9,29 +9,14 @@ import './modal.css';
 
 const COLORS = ['#6366F1', '#0EA5E9', '#10B981', '#F59E0B', '#EC4899', '#8B5CF6'];
 
-const toLocalDate = (date: Date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-const getDefaultDates = () => {
-  const today = new Date();
-  const end = new Date(today);
-  end.setDate(end.getDate() + 90);
-  return { start: toLocalDate(today), end: toLocalDate(end) };
-};
-
 export function NewProjectModal() {
   const navigate = useNavigate();
   const bp = useBreakpoint();
   const { me, users, createProject } = useApp();
-  const [initialDates] = useState(getDefaultDates);
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
-  const [start, setStart] = useState(initialDates.start);
-  const [end, setEnd] = useState(initialDates.end);
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
   const [color, setColor] = useState(COLORS[1]);
   const [q, setQ] = useState('');
   const [team, setTeam] = useState<{ userId: string; role: Role }[]>(() =>
@@ -95,13 +80,16 @@ export function NewProjectModal() {
             <textarea className="np-input np-textarea" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="프로젝트 목표를 간단히 적어주세요" />
           </label>
           <div className="np-field">
-            <span className="np-label">기간</span>
+            <span className="np-label">기간 (선택)</span>
             <div className="np-dates">
               <input type="date" className="np-input" value={start} onChange={(e) => setStart(e.target.value)} aria-label="시작일" />
               <span className="muted">–</span>
               <input type="date" className="np-input" value={end} onChange={(e) => setEnd(e.target.value)} aria-label="종료일" />
+              {(start || end) && (
+                <button type="button" className="link-btn" onClick={() => { setStart(''); setEnd(''); }}>지우기</button>
+              )}
             </div>
-            {dateError && <span className="field-error">{dateError}</span>}
+            {dateError ? <span className="field-error">{dateError}</span> : <span className="muted">비워 두면 기간 없는 프로젝트로 만들어요</span>}
           </div>
           <div className="np-field">
             <span className="np-label">색상</span>
