@@ -50,7 +50,7 @@ export async function runLlm(req: AgentRequest, token: string, cfg: ChatConfig, 
     prefixToolNameWithServerName: false,
     throwOnLoadError: true,
     servers: {
-      agent-task: {
+      'agent-task': {
         transport: 'http',
         url: config.mcpUrl,
         headers: { Authorization: `Bearer ${token}`, 'X-Agent-Task-Project': req.projectId, 'X-Request-Id': requestId },
