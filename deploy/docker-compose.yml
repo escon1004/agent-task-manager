@@ -4,6 +4,7 @@
 # - agent (4100) and mcp (4200) are only on this project's own network.
 # - Secrets (JWT_SECRET, INTERNAL_TOKEN, LLM_SECRET_KEY, SEED_PASSWORD) live in /opt/mento/.env, generated once on the server by remote-deploy.sh.
 # - SQLite file: /opt/mento/data/mento.db (seeded on first start by scripts/demo.mjs).
+# - Data: shared services-redis (STORE=redis, keys ch:{mento}:*) and shared portal-db (DB mento) on the external network crusader-back; no DB containers here.
 name: mento
 
 services:
@@ -24,11 +25,14 @@ services:
       BACKEND_PUBLIC_URL: http://mento-backend:4000/api/v1
       AGENT_MODE: llm # chat needs an LLM set in 설정 > LLM (409 until then); agent down -> built-in mock
       LOG_PRETTY: "false"
+      STORE: redis
+      REDIS_URL: redis://services-redis:6379
     volumes:
       - ./data:/app/mento-backend/.data
     networks:
       default: {}
       web: {}
+      back: {}
 
   mento-agent:
     image: mento:latest
@@ -57,32 +61,10 @@ services:
       FRONTEND_URL: https://task.bluestar.games
     depends_on: [mento-backend]
 
-  mento-postgres:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: mento
-      POSTGRES_USER: mento
-      POSTGRES_PASSWORD: ${MENTO_PG_PASSWORD:?set in /opt/mento/.env}
-    volumes:
-      - ./pg:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U mento -d mento"]
-      interval: 5s
-      retries: 20
-
-  mento-redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
-    volumes:
-      - ./redis:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      retries: 20
-
 networks:
   web:
     external: true
     name: crusader-web
+  back:
+    external: true
+    name: crusader-back
