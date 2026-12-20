@@ -71,7 +71,7 @@ function MenuItem({ item, compact, myTaskCount, onClick }: { item: NavItem; comp
   return (
     <NavLink to={item.to} className={({ isActive }) => `menu-item ${isActive ? 'active' : ''}`} title={compact ? item.label : undefined} onClick={onClick}>
       <span className="menu-icon">
-        <Icon name={item.icon} size={14} />
+        <Icon name={item.icon} size={16} />
       </span>
       {!compact && <span className="menu-label">{item.label}</span>}
       {!compact && badge ? <span className="menu-badge">{badge}</span> : null}
