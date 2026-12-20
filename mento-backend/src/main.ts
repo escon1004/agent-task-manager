@@ -8,6 +8,7 @@ import { Logger } from 'nestjs-pino';
 import { SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { today } from './common/dates';
+import { mcpRelay } from './common/mcp-relay';
 import { buildOpenApi } from './openapi';
 
 async function bootstrap() {
@@ -15,6 +16,8 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true, logger: exportOnly ? false : undefined });
   app.useLogger(app.get(Logger));
   app.setGlobalPrefix('api/v1');
+  // agents' public MCP endpoint (outside the /api/v1 prefix); registered before body parsing so the body streams through
+  if (process.env.MCP_RELAY_URL) app.use('/mcp/a2a', mcpRelay(process.env.MCP_RELAY_URL));
   app.use(cookieParser());
   app.enableCors({ origin: config.corsOrigins, credentials: true, exposedHeaders: ['x-request-id', 'Retry-After'] });
   app.enableShutdownHooks();

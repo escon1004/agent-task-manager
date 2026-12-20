@@ -27,6 +27,10 @@ services:
       LOG_PRETTY: "false"
       STORE: redis
       REDIS_URL: redis://services-redis:6379
+      MCP_RELAY_URL: http://mento-mcp:4200 # public https://task.bluestar.games/mcp/a2a (agent key required)
+      BLUESTAR_LOGIN: "true"
+      AUTH_CLIENT_ID: mento
+      PUBLIC_URL: https://task.bluestar.games
     volumes:
       - ./data:/app/mento-backend/.data
     networks:
