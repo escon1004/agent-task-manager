@@ -16,6 +16,7 @@ services:
     env_file: [.env]
     environment:
       ENV_FILE: .env.demo # demo defaults for anything not set here or in .env
+      DEMO_TODAY: "" # real dates in production (the demo file pins a fixed day)
       PORT: "4000"
       DATABASE_URL: file:../.data/agent-task.db
       COOKIE_SECURE: "true"
