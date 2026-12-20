@@ -44,7 +44,10 @@ export function TaskCard({
       aria-label={`${task.title} 열기`}
     >
       <LabelTag label={task.label} />
-      <h3 className="task-card-title">{task.title}</h3>
+      <h3 className="task-card-title">
+        {task.parentId && <span className="task-card-subtask" aria-hidden="true">↳</span>}
+        {task.title}
+      </h3>
       <ProgressBar value={progressOf(task)} tone={tone} height={4} />
       <div className="task-card-meta">
         <span>☑ {checkCount(task)}</span>
