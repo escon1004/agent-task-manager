@@ -20,6 +20,31 @@ export class LlmError extends Error {
   }
 }
 
+/** Keep the upstream failure category instead of collapsing every model error into a connection error. */
+export function toLlmError(e: any): LlmError {
+  if (e instanceof LlmError) return e;
+  const status = [
+    e?.status,
+    e?.statusCode,
+    e?.response?.status,
+    e?.cause?.status,
+    e?.cause?.statusCode,
+    e?.cause?.response?.status,
+    e?.code,
+  ]
+    .map(Number)
+    .find((value) => value >= 400 && value <= 599);
+  const code = typeof e?.code === 'string' ? e.code : '';
+  const text = `${e?.message ?? ''} ${code} ${e?.cause?.message ?? ''} ${e?.cause?.code ?? ''}`;
+  if (code === 'UPSTREAM_401' || status === 401 || status === 403 || /\b401\b|unauthorized|invalid[ _]api[ _]key/i.test(text)) {
+    return new LlmError('UPSTREAM_401', '모델 API 키가 올바르지 않아요 (401). 설정 > LLM에서 API 키를 확인해 주세요.');
+  }
+  if (code === 'UPSTREAM_404' || status === 404 || /\b404\b|model[ _].*not[ _]found|not[ _]found.*model/i.test(text)) {
+    return new LlmError('UPSTREAM_404', '모델을 찾을 수 없어요 (404). 설정 > LLM에서 모델 이름과 Base URL을 확인해 주세요.');
+  }
+  return new LlmError('LLM_UNAVAILABLE', '모델 서버에 연결할 수 없어요. Base URL과 서버 상태를 확인해 주세요.');
+}
+
 export function chatModel(cfg: ChatConfig, streaming: boolean) {
   return new ChatOpenAI({
     model: cfg.model,
@@ -156,8 +181,8 @@ export async function runLlm(req: AgentRequest, token: string, cfg: ChatConfig, 
       // Too many steps: answer with what was streamed so far (handled below).
       log(requestId, 'llm stopped: step limit reached');
     } else {
-    log(requestId, `llm error: ${e?.message ?? e}`);
-    throw new LlmError('LLM_UNAVAILABLE', '모델 서버에 연결할 수 없어요');
+      log(requestId, `llm error: ${e?.message ?? e}`);
+      throw toLlmError(e);
     }
   } finally {
     await mcp.close().catch(() => {});

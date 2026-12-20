@@ -418,7 +418,18 @@ export class AgentController {
       signal: AbortSignal.timeout(120_000),
     });
     if (res.status === 409) throw new AppError(409, 'LLM_NOT_CONFIGURED', '설정 > LLM 에서 모델을 연결하세요');
-    if (!res.ok) throw new AppError(502, 'LLM_UNAVAILABLE', '모델 서버에 연결할 수 없어요');
+    if (!res.ok) {
+      let code = 'LLM_UNAVAILABLE';
+      let message = '모델 서버에 연결할 수 없어요';
+      try {
+        const body = (await res.json()) as { error?: { code?: string; message?: string } };
+        code = body.error?.code ?? code;
+        message = body.error?.message ?? message;
+      } catch {
+        // Keep the generic upstream error when the agent did not return a JSON error body.
+      }
+      throw new AppError(502, code, message);
+    }
 
     if (!(res.headers.get('content-type') ?? '').includes('text/event-stream')) return AgentReply.parse(await res.json());
 
