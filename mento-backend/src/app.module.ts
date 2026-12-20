@@ -28,7 +28,7 @@ import { DashboardService } from './services/dashboard.service';
 import { EventsService } from './services/events.service';
 import { LlmService } from './services/llm.service';
 import { NotificationsService } from './services/notifications.service';
-import { PrismaService } from './services/prisma.service';
+import { prismaProvider } from './services/prisma.service';
 import { TaskQueryService } from './services/task-query.service';
 
 const staticModules = existsSync(config.frontendDist)
@@ -76,7 +76,7 @@ const staticModules = existsSync(config.frontendDist)
     SearchSettingsController,
   ],
   providers: [
-    PrismaService,
+    prismaProvider,
     AccessService,
     ActivityService,
     EventsService,

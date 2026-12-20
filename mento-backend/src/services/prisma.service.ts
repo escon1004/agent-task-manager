@@ -1,5 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import Redis from 'ioredis';
+import { RedisStore } from '../store/redis-store';
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
@@ -20,3 +22,17 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     await this.$disconnect();
   }
 }
+
+/**
+ * STORE=redis: the service reads and writes only Redis (docs/SERVER_PLAN.md); mento-sync mirrors it to Postgres.
+ * Injected under the PrismaService token, so controllers keep calling this.prisma.<model>.<op>().
+ */
+export const prismaProvider = {
+  provide: PrismaService,
+  useFactory: (): PrismaService => {
+    if (process.env.STORE !== 'redis') return new PrismaService();
+    const url = process.env.REDIS_URL ?? 'redis://localhost:6379';
+    new Logger('Store').log(`RedisStore on ${url.replace(/\/\/[^@]*@/, '//***@')}`);
+    return new RedisStore(new Redis(url, { maxRetriesPerRequest: 3 })) as unknown as PrismaService;
+  },
+};

@@ -29,6 +29,8 @@ const sh = (args) => {
 };
 sh(['prisma', 'migrate', 'deploy']);
 sh(['tsx', 'prisma/seed.ts']);
+// STORE=redis REDIS_URL=...: same seed, then the service runs on RedisStore (docs/SERVER_PLAN.md)
+if (process.env.STORE === 'redis') sh(['tsx', 'scripts/redis-load.ts']);
 
 const server = spawn(process.execPath, ['dist/main.js'], { cwd: root, env, stdio: ['ignore', 'inherit', 'inherit'] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

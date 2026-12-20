@@ -1,5 +1,4 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { config } from '../config';
 import { dateInTz, today, ts } from '../common/dates';
 import { delayDaysOf } from '../domain/calc';
@@ -52,7 +51,7 @@ export class NotificationsService implements OnApplicationBootstrap, OnModuleDes
       this.events.emit({ projectId: row.projectId, type: 'notification.created', data: toNotification(row), userId: row.userId });
       return row;
     } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return null; // deduped
+      if ((e as { code?: string })?.code === 'P2002') return null; // deduped (Prisma or RedisStore)
       throw e;
     }
   }
