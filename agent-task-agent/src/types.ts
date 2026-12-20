@@ -2,6 +2,8 @@
 export interface AgentRequest {
   conversationId: string | null;
   projectId: string;
+  /** the workspace of the person talking: its LLM settings are used */
+  workspaceId?: string | null;
   requestId?: string;
   content: string;
   user: { id: string; name: string; role: 'admin' | 'manager' | 'member' | 'viewer'; canProjectMemory: boolean };

@@ -4,7 +4,7 @@
 # - agent (4100) and mcp (4200) are only on this project's own network.
 # - Secrets (JWT_SECRET, INTERNAL_TOKEN, LLM_SECRET_KEY, SEED_PASSWORD) live in /opt/agent-task/.env, generated once on the server by remote-deploy.sh.
 # - SQLite file: /opt/agent-task/data/agent-task.db: first-start source only (copied into Redis + Postgres once); afterwards Redis is live data and Postgres the durable copy.
-# - Data: shared services-redis (STORE=redis, keys ch:{agent-task}:*) and shared portal-db (DB agent_task) on the external network crusader-back; no DB containers here.
+# - Data: shared services-redis (STORE=redis, keys ch:{agent-task}:*) and shared portal-db (DB agent_task) on the external network crusader-back; no DB containers here (except the Qdrant vector index, see below).
 name: agent-task
 
 services:
@@ -27,6 +27,7 @@ services:
       AGENT_MODE: llm # chat needs an LLM set in 설정 > LLM (409 until then); agent down -> built-in mock
       LOG_PRETTY: "false"
       STORE: redis
+      QDRANT_URL: http://agent-task-qdrant:6333 # vector search (hybrid search, agent memory); down -> keyword search
       REDIS_URL: redis://services-redis:6379
       MCP_RELAY_URL: http://agent-task-mcp:4200 # public https://task.bluestar.games/mcp/a2a (agent key required)
       LLM_DEFAULT_BASE_URL: https://llm.bluestar.games/v1 # default chat model for workspaces without their own; key: LLM_DEFAULT_API_KEY in .env
@@ -69,6 +70,15 @@ services:
       MCP_DIRECT_ENABLED: "0"
       FRONTEND_URL: https://task.bluestar.games
     depends_on: [agent-task-backend]
+
+  # Vector index for hybrid search and agent memory. Only on this project's own network; it is an index, not the source
+  # of truth (it can be rebuilt from the data in 설정 > 검색), so it is the one store that is not shared.
+  agent-task-qdrant:
+    image: qdrant/qdrant:v1.12.4
+    restart: unless-stopped
+    volumes:
+      - ./qdrant:/qdrant/storage
+    mem_limit: 768m
 
 networks:
   web:

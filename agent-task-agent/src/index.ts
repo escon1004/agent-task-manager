@@ -38,6 +38,7 @@ function normalize(body: any, requestId: string): AgentRequest {
   return {
     conversationId: body.conversationId ?? null,
     projectId: String(body.projectId),
+    workspaceId: body.workspaceId ? String(body.workspaceId) : null,
     requestId,
     content: body.content.trim(),
     user: {
@@ -71,7 +72,7 @@ async function handleMessage(req: IncomingMessage, res: ServerResponse) {
   const started = Date.now();
 
   // Pick mode: llm when configured (or forced), mock otherwise.
-  const chat = config.mode === 'mock' ? null : await getChatConfig(areq.requestId!);
+  const chat = config.mode === 'mock' ? null : await getChatConfig(areq.requestId!, areq.workspaceId);
   if (config.mode === 'llm' && !chat) {
     const e = errorBody('LLM_NOT_CONFIGURED', '설정 > LLM 에서 모델을 연결하세요');
     if (!sse) return sendJson(res, 409, e);

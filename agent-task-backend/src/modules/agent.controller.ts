@@ -407,6 +407,7 @@ export class AgentController {
       body: JSON.stringify({
         conversationId: conv.id,
         projectId: ctx.project.id,
+        workspaceId: ctx.user.workspaceId, // whose LLM settings the agent must use
         projectName: ctx.project.name,
         requestId,
         today: today(),
@@ -604,7 +605,7 @@ export class AgentController {
           'x-request-id': requestId,
           'x-internal-token': config.internalToken,
         },
-        body: JSON.stringify({ projectId: ctx.project.id, requestId, confirm, action: stored }),
+        body: JSON.stringify({ projectId: ctx.project.id, workspaceId: ctx.user.workspaceId, requestId, confirm, action: stored }),
         signal: AbortSignal.timeout(60_000),
       });
     } catch {
