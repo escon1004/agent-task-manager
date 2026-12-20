@@ -15,6 +15,7 @@ export const WORK: NavItem[] = [
 ];
 export const TEAM: NavItem[] = [
   { to: '/members', label: '팀원 관리', icon: 'team' },
+  { to: '/agents', label: '에이전트', icon: 'agent' },
   { to: '/permissions', label: '권한 관리', icon: 'shield' },
 ];
 export const SETTINGS: NavItem = { to: '/settings', label: '설정', icon: 'settings' };

@@ -20,6 +20,10 @@ export function GanttPage() {
   const [scale, setScale] = useState<Scale>('week');
   const open = (id: string) => navigate(`/kanban/task/${id}`);
   if (!project) return null;
+  // the chart starts on the 1st of the current month (local date)
+  const now = new Date();
+  const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  const month = now.getMonth() + 1;
 
   if (bp === 'mobile') {
     const mScale = scale === 'month' ? 'week' : scale;
@@ -39,7 +43,7 @@ export function GanttPage() {
             ]}
           />
         </div>
-        <MobileGantt tasks={tasks} range={{ start: '2026-12-01', days: 14 }} dayW={mScale === 'day' ? 40 : 24} onOpen={(t) => open(t.id)} />
+        <MobileGantt tasks={tasks} range={{ start: monthStart, days: 14 }} dayW={mScale === 'day' ? 40 : 24} onOpen={(t) => open(t.id)} />
         <p className="m-hint">가로로 밀어 기간 이동 · 막대를 누르면 Task 상세</p>
       </div>
     );
@@ -50,7 +54,7 @@ export function GanttPage() {
     <div className="gantt-page">
       <PageTitle
         title="간트 차트"
-        description={`12월 1일 – 12월 ${cfg.days}일 · Task ${tasks.length}개`}
+        description={`${month}월 1일부터 ${cfg.days}일 · Task ${tasks.length}개`}
         actions={
           <>
             <Segmented<Scale>
@@ -71,7 +75,7 @@ export function GanttPage() {
           </>
         }
       />
-      <GanttChart tasks={tasks} range={{ start: '2026-12-01', days: cfg.days }} dayW={cfg.dayW} onOpen={(t) => open(t.id)} />
+      <GanttChart tasks={tasks} range={{ start: monthStart, days: cfg.days }} dayW={cfg.dayW} onOpen={(t) => open(t.id)} />
       <div className="gantt-legend">
         <span>
           <i className="lg-swatch" style={{ background: '#6366F1' }} /> 진행률

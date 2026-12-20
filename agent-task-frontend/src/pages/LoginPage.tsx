@@ -9,7 +9,7 @@ import './login.css';
 function LoginForm({ mobile }: { mobile?: boolean }) {
   const { login } = useApp();
   const navigate = useNavigate();
-  const [email, setEmail] = useState('haneul@example.com');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [remember, setRemember] = useState(true);

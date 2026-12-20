@@ -133,7 +133,7 @@ export function GanttChart({ tasks, range, dayW, onOpen }: { tasks: Task[]; rang
             <div className="g-weeks" style={{ width }}>
               {weeks.map((w) => (
                 <span key={w.i} style={{ width: w.n * dayW }}>
-                  12월 {w.i / 7 + 1}주
+                  {Number(range.start.slice(5, 7))}월 {w.i / 7 + 1}주
                 </span>
               ))}
             </div>

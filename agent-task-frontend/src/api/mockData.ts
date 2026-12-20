@@ -10,7 +10,12 @@ import type {
 } from './types';
 
 /** The mock "today" so data lines up with the mockups (gantt today line on 12.06). */
-export const TODAY = '2026-12-06';
+const localToday = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+/** Mock mode pins the day the mock data was written for; with the real API it is the real local day. */
+export const TODAY = /^(1|true|yes)$/i.test(String(import.meta.env.VITE_USE_MOCK ?? '')) ? '2026-12-06' : localToday();
 export const CURRENT_USER_ID = 'u1';
 
 export const users: User[] = [

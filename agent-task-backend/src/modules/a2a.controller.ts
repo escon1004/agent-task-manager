@@ -68,9 +68,12 @@ export class A2aController {
   async register(@CurrentUser() u: AuthUser, @Param('projectId') projectId: string, @Body(zp(RegisterAgent)) body: z.infer<typeof RegisterAgent>) {
     await this.access.require(u, projectId, 'member.invite');
     const handle = body.handle ?? (body.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `agent-${randomBytes(3).toString('hex')}`);
-    const email = `${handle}@agents.agent-task.local`;
-    let agent = await this.prisma.user.findUnique({ where: { email } });
-    if (agent && agent.kind !== 'agent') throw Errors.validation('이미 사람 계정이 쓰는 이름이에요', [{ field: 'handle', reason: 'TAKEN' }]);
+    // an agent belongs to one workspace: the handle is unique per workspace, never shared across them
+    const email = `${handle}.${u.workspaceId.slice(0, 8)}@agents.agent-task.local`;
+    let agent =
+      (await this.prisma.user.findUnique({ where: { email } })) ??
+      (await this.prisma.user.findFirst({ where: { email: `${handle}@agents.agent-task.local`, workspaceId: u.workspaceId } })); // registered before the scoped form
+    if (agent && (agent.kind !== 'agent' || agent.workspaceId !== u.workspaceId)) throw Errors.validation('이미 쓰이는 이름이에요', [{ field: 'handle', reason: 'TAKEN' }]);
     agent ??= await this.prisma.user.create({
       data: {
         workspaceId: u.workspaceId, email, name: body.name, job: body.job, kind: 'agent', status: 'active',
@@ -94,7 +97,7 @@ export class A2aController {
   async agents(@CurrentUser() u: AuthUser, @Param('projectId') projectId: string) {
     await this.access.require(u, projectId, 'view.boards');
     const rows = await this.prisma.projectMember.findMany({ where: { projectId, user: { kind: 'agent' } }, include: { user: true } });
-    return { items: rows.map((m) => ({ id: m.user.id, name: m.user.name, handle: m.user.email.split('@')[0], role: m.role, job: m.user.job })) };
+    return { items: rows.map((m) => ({ id: m.user.id, name: m.user.name, handle: m.user.email.split('@')[0].split('.')[0], role: m.role, job: m.user.job })) };
   }
 
   @Get('a2a/me')

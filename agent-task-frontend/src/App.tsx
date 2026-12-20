@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { AgentProvider } from './components/chat/AgentChat';
 import { AppShell } from './components/layout/AppShell';
 import { NewProjectModal } from './components/project/NewProjectModal';
+import { AgentsPage } from './pages/AgentsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { GanttPage } from './pages/GanttPage';
 import { KanbanPage } from './pages/KanbanPage';
@@ -52,6 +53,7 @@ export default function App() {
         <Route path="/gantt" element={<GanttPage />} />
         <Route path="/my-tasks" element={<MyTasksPage />} />
         <Route path="/members" element={<MembersPage />} />
+        <Route path="/agents" element={<AgentsPage />} />
         <Route path="/permissions" element={<PermissionsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/settings/:tab" element={<SettingsPage />} />
