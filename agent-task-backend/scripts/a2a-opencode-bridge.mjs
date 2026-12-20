@@ -10,7 +10,7 @@
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -22,9 +22,16 @@ const [handle = 'mistral', logFile] = process.argv.slice(2);
 const remote = process.env.BRIDGE_REMOTE === '1';
 let keys, me;
 if (remote) {
-  const cfg = JSON.parse(readFileSync(process.env.OPENCODE_CONFIG ?? resolve(homedir(), '.config', 'opencode', 'opencode.json'), 'utf8'));
+  const cfgFile = process.env.OPENCODE_CONFIG ?? resolve(homedir(), '.config', 'opencode', 'opencode.json');
+  const cfg = JSON.parse(readFileSync(cfgFile, 'utf8'));
   const srv = cfg.mcp?.servers?.['agent-task'] ?? cfg.mcp?.['agent-task'];
-  const key = /^Bearer\s+(\S+)/i.exec(srv?.headers?.Authorization ?? srv?.headers?.authorization ?? '')?.[1];
+  // OpenCode lets a config value point elsewhere: {file:path} (~ and relative-to-config allowed) or {env:NAME}
+  const cfgDir = dirname(cfgFile);
+  const expand = (v) =>
+    String(v ?? '')
+      .replace(/\{env:([^}]+)\}/g, (_, n) => process.env[n] ?? '')
+      .replace(/\{file:([^}]+)\}/g, (_, f) => readFileSync(f.startsWith('~') ? resolve(homedir(), f.slice(2)) : resolve(cfgDir, f), 'utf8').trim());
+  const key = /^Bearer\s+(\S+)/i.exec(expand(srv?.headers?.Authorization ?? srv?.headers?.authorization))?.[1];
   if (!srv?.url || !key) throw new Error('no mcp server "agent-task" with an Authorization header in the OpenCode config');
   keys = { backendUrl: new URL(srv.url).origin + '/api/v1' };
   me = { key };
@@ -141,7 +148,10 @@ if (remote) {
   const watched = new Set();
   const sync = async () => {
     try {
-      const who = await (await fetch(`${keys.backendUrl}/a2a/me`, { headers: auth })).json();
+      const res = await fetch(`${keys.backendUrl}/a2a/me`, { headers: auth, signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) return log('sync_error', { message: `a2a/me answered ${res.status}: is the key in the OpenCode config still valid?` });
+      const who = await res.json();
+      if (!me.id) log('whoami', { agent: who.name, projects: (who.projects ?? []).map((p) => p.name) });
       me.id ??= who.id;
       for (const p of who.projects ?? []) {
         if (watched.has(p.id)) continue;
