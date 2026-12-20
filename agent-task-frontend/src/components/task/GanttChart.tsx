@@ -60,6 +60,13 @@ function Bar({ t, range, dayW, color, soft, onOpen, mobile }: { t: Task; range: 
   );
 }
 
+/** "12월 15일~" for the week that starts `offset` days into the range */
+function weekLabel(start: string, offset: number) {
+  const d = toDate(start);
+  d.setDate(d.getDate() + offset);
+  return `${d.getMonth() + 1}월 ${d.getDate()}일~`;
+}
+
 function DayHeader({ range, dayW }: { range: GanttRange; dayW: number }) {
   const today = dayDiff(range.start, TODAY);
   return (
@@ -133,7 +140,7 @@ export function GanttChart({ tasks, range, dayW, onOpen }: { tasks: Task[]; rang
             <div className="g-weeks" style={{ width }}>
               {weeks.map((w) => (
                 <span key={w.i} style={{ width: w.n * dayW }}>
-                  {Number(range.start.slice(5, 7))}월 {w.i / 7 + 1}주
+                  {weekLabel(range.start, w.i)}
                 </span>
               ))}
             </div>

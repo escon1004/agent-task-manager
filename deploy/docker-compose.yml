@@ -65,7 +65,7 @@ services:
       PORT: "4200"
       PUBLIC_URL: https://task.bluestar.games
       BACKEND_URL: http://agent-task-backend:4000/api/v1
-      DEMO_TODAY: "2026-12-06"
+      DEMO_TODAY: "" # real dates
       MOCK_BACKEND: "0"
       MCP_DIRECT_ENABLED: "0"
       FRONTEND_URL: https://task.bluestar.games
