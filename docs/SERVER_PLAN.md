@@ -60,3 +60,12 @@ auth.bluestar.games ◀─ 로그인(PKCE) / JWKS 검증
 ## 열린 질문
 - 운영 중인 task.bluestar.games의 기존 데이터(시드 데모 데이터로 보임)를 옮길지, 새로 시작할지.
 - 박스 메모리 여유 (postgres+redis 추가분 약 200~300MB).
+
+## 변경 예정 (서버 규칙 2026-12-21, 재개할 때 반영)
+
+- 서버 규칙: 각 게임과 로그인 서버는 독립 Redis·PG, 그 밖의 서비스는 통합 Redis·PG를 쓴다. Mento는 통합 쪽이다.
+- 그래서 위 "DB 위치: 전용 postgres·redis 컨테이너"는 폐기한다. `deploy/docker-compose.yml`의 `mento-postgres`·`mento-redis`, `remote-deploy.sh`의 `pg`/`redis` 폴더·`MENTO_PG_PASSWORD` 생성도 걷어낸다.
+- PG: 통합 `portal-db`(compose project db-portal, `/opt/db/portal`, 네트워크 crusader-back)에 DB `mento`·사용자 `mento`. 비밀번호는 서버에서 생성해 `/opt/db/portal/.env`의 `MENTO_DB_PASSWORD`에만 둔다(wiki/auth/portal과 같은 방식, 출력·커밋 금지).
+- Redis: 통합 `services-redis`(`redis://services-redis:6379`, crusader-back, AOF everysec, noeviction, maxmemory 192mb). 키는 지금 형식 `ch:{mento}:…` 그대로.
+- 앱 컨테이너는 crusader-back(DB·Redis)과 crusader-web(Caddy) 두 네트워크에 붙인다.
+- Redis↔Postgres 동기화는 common-dataware 라이브러리가 나오면 그것으로 한다(그때까지 대기).
