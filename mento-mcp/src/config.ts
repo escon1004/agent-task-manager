@@ -18,4 +18,7 @@ export const config = {
   directPassword: process.env.MCP_DIRECT_PASSWORD ?? null,
   /** Optional default project for /mcp/direct (clients usually cannot send X-Mento-Project). */
   directProjectId: process.env.MCP_DIRECT_PROJECT || null,
+  /** POST /mcp/a2a (A2A channel tools only, loopback only). Token used when the client sends no Authorization header:
+   *  an agent key (mak_...) from local .env, so MCP client config files carry only the URL. */
+  a2aToken: process.env.MCP_A2A_TOKEN || null,
 };

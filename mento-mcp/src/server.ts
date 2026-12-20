@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RequestContext } from './backend.js';
+import { A2A_INSTRUCTIONS, a2aTools } from './tools/a2a.js';
 import { analysisTools } from './tools/analysis.js';
 import { Ctx, fail, ok } from './tools/common.js';
 import { manageTools } from './tools/manage.js';
@@ -23,10 +24,10 @@ export function createServer(req: RequestContext): McpServer {
   const server = new McpServer(
     { name: 'mento-mcp', version: '0.1.0' },
     {
-      instructions: req.direct ? DIRECT_INSTRUCTIONS : AGENT_INSTRUCTIONS,
+      instructions: req.a2a ? A2A_INSTRUCTIONS : req.direct ? DIRECT_INSTRUCTIONS : AGENT_INSTRUCTIONS,
     },
   );
-  for (const t of allTools) {
+  for (const t of req.a2a ? a2aTools : allTools) {
     server.registerTool(
       t.name,
       {

@@ -62,8 +62,11 @@ const http = createHttpServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, service: 'mento-mcp', mockBackend: config.mockBackend, today: today(), tools: allTools.length });
   }
   const direct = url.pathname === '/mcp/direct';
-  if (url.pathname !== '/mcp' && !(direct && config.directEnabled)) return sendJson(res, 404, { error: { code: 'NOT_FOUND', message: 'Not found' } });
-  if (direct) {
+  const a2a = url.pathname === '/mcp/a2a';
+  if (url.pathname !== '/mcp' && !a2a && !(direct && config.directEnabled)) return sendJson(res, 404, { error: { code: 'NOT_FOUND', message: 'Not found' } });
+  // /mcp/a2a from another host (the backend's public /mcp/a2a relay) must carry its own agent key
+  const a2aKeyed = a2a && /^Bearer\s+mak_/i.test(header(req, 'authorization') ?? '');
+  if (direct || (a2a && !a2aKeyed)) {
     const why = directRefusal(req);
     if (why) return sendJson(res, 403, { jsonrpc: '2.0', error: { code: -32001, message: `Forbidden: ${why}` }, id: null });
   }
@@ -74,6 +77,12 @@ const http = createHttpServer(async (req, res) => {
   }
 
   const ctx = contextOf(req);
+  if (a2a) {
+    ctx.a2a = true;
+    ctx.confirmProposalId = null;
+    ctx.token ??= config.a2aToken;
+    if (!ctx.token) return sendJson(res, 401, { jsonrpc: '2.0', error: { code: -32001, message: 'No agent key: send Authorization: Bearer mak_... or set MCP_A2A_TOKEN' }, id: null });
+  }
   if (direct) {
     // External client: no per-call confirm header (the client's tool approval is the confirm step).
     ctx.direct = true;
@@ -112,5 +121,6 @@ const http = createHttpServer(async (req, res) => {
 
 http.listen(config.port, () => {
   if (config.directEnabled) console.log(`[mcp] direct endpoint for external MCP clients: http://localhost:${config.port}/mcp/direct (loopback only, auto-login ${config.directEmail ? 'on' : 'off'})`);
+  console.log(`[mcp] A2A channel tools: http://localhost:${config.port}/mcp/a2a (loopback only, default key ${config.a2aToken ? 'set' : 'not set'})`);
   console.log(`[mcp] mento-mcp listening on http://localhost:${config.port}/mcp  backend=${config.mockBackend ? 'MOCK' : config.backendUrl}  today=${today()}  tools=${allTools.length}`);
 });

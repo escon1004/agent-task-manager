@@ -2,6 +2,7 @@ import { CanActivate, createParamDecorator, ExecutionContext, Injectable, SetMet
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
+import { createHash } from 'node:crypto';
 import { config } from '../config';
 import { PrismaService } from '../services/prisma.service';
 import { AppError, Errors } from './errors';
@@ -14,7 +15,13 @@ export interface AuthUser {
   email: string;
   /** 'agent' when the request comes from mento-agent/MCP with a delegated user token */
   via: 'user' | 'agent';
+  /** 'agent' when the caller is an agent user authenticated with an AgentKey (A2A) */
+  kind?: 'human' | 'agent';
 }
+
+/** Agent API keys look like mak_<base64url>; only their sha256 is stored. */
+export const AGENT_KEY_PREFIX = 'mak_';
+export const hashAgentKey = (key: string) => createHash('sha256').update(key).digest('hex');
 
 export interface AccessTokenPayload {
   sub: string;
@@ -59,6 +66,16 @@ export class AuthGuard implements CanActivate {
     // EventSource cannot set headers, so SSE endpoints may pass ?access_token=
     const token = header?.startsWith('Bearer ') ? header.slice(7) : typeof req.query.access_token === 'string' ? req.query.access_token : null;
     if (!token) throw Errors.unauthenticated();
+
+    if (token.startsWith(AGENT_KEY_PREFIX)) {
+      const key = await this.prisma.agentKey.findUnique({ where: { tokenHash: hashAgentKey(token) }, include: { user: true } });
+      if (!key || key.revokedAt || key.user.status !== 'active' || key.user.kind !== 'agent') throw Errors.unauthenticated();
+      if (!key.lastUsedAt || Date.now() - key.lastUsedAt.getTime() > 60_000) {
+        await this.prisma.agentKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } });
+      }
+      req.user = { id: key.user.id, workspaceId: key.user.workspaceId, workspaceRole: 'member', name: key.user.name, email: key.user.email, via: 'user', kind: 'agent' };
+      return true;
+    }
 
     let payload: AccessTokenPayload;
     try {

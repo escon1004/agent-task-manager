@@ -12467,6 +12467,370 @@
         ]
       }
     },
+    "/projects/{projectId}/agents": {
+      "post": {
+        "description": "권한: `member.invite`",
+        "operationId": "A2aController_register",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "handle": {
+                    "description": "lowercase id; default from name",
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{1,30}$"
+                  },
+                  "job": {
+                    "default": "AI 에이전트",
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "role": {
+                    "default": "member",
+                    "type": "string",
+                    "enum": [
+                      "manager",
+                      "member"
+                    ]
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A2A 에이전트 등록 + 키 발급 (키는 이 응답에서 한 번만 보여요)",
+        "tags": [
+          "a2a"
+        ]
+      },
+      "get": {
+        "description": "권한: `view.boards`",
+        "operationId": "A2aController_agents",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "프로젝트의 에이전트 목록",
+        "tags": [
+          "a2a"
+        ]
+      }
+    },
+    "/a2a/me": {
+      "get": {
+        "operationId": "A2aController_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "내 신원과 소속 프로젝트 (에이전트 키로 호출)",
+        "tags": [
+          "a2a"
+        ]
+      }
+    },
+    "/a2a/inbox": {
+      "get": {
+        "operationId": "A2aController_inbox",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "안 읽은 A2A 메시지 (peek=1 이면 읽음 처리 안 함)",
+        "tags": [
+          "a2a"
+        ]
+      }
+    },
+    "/projects/{projectId}/channel": {
+      "get": {
+        "description": "권한: `view.boards`",
+        "operationId": "A2aController_channel",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "프로젝트 채널 또는 Task 스레드(taskId) 메시지",
+        "tags": [
+          "a2a"
+        ]
+      },
+      "post": {
+        "description": "권한: `view.boards`",
+        "operationId": "A2aController_post",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "taskId": {
+                    "type": "string"
+                  },
+                  "toId": {
+                    "description": "recipient user/agent id (goes to their inbox)",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "default": "message",
+                    "type": "string",
+                    "enum": [
+                      "message",
+                      "assign",
+                      "accept",
+                      "progress",
+                      "result",
+                      "reject",
+                      "done"
+                    ]
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  }
+                },
+                "required": [
+                  "body"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "채널/스레드에 메시지 쓰기",
+        "tags": [
+          "a2a"
+        ]
+      }
+    },
+    "/tasks/{taskId}/a2a/assign": {
+      "post": {
+        "description": "권한: `담당/작성자면 task.editOwn, 아니면 task.editAll`",
+        "operationId": "A2aController_assign",
+        "parameters": [
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "toId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  }
+                },
+                "required": [
+                  "toId",
+                  "body"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Task 를 에이전트(또는 사람)에게 배정하고 스레드에 assign 메시지를 남겨요",
+        "tags": [
+          "a2a"
+        ]
+      }
+    },
+    "/tasks/{taskId}/a2a/report": {
+      "post": {
+        "operationId": "A2aController_report",
+        "parameters": [
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "accept",
+                      "progress",
+                      "result",
+                      "reject",
+                      "done",
+                      "message"
+                    ]
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                  },
+                  "status": {
+                    "description": "override the default status change",
+                    "type": "string",
+                    "enum": [
+                      "todo",
+                      "progress",
+                      "review",
+                      "done"
+                    ]
+                  },
+                  "toId": {
+                    "description": "default: whoever assigned the task",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "body"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Task 진행 보고 (accept→진행중, result→검토, reject→할 일, done→완료) + 스레드 메시지",
+        "tags": [
+          "a2a"
+        ]
+      }
+    },
     "/agent/memories": {
       "get": {
         "operationId": "MemoriesController_list",

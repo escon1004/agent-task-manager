@@ -4,7 +4,8 @@ import { toActivity } from '../domain/serializers';
 import { PrismaService } from './prisma.service';
 
 /** Display name of the actor in activity sentences: "김하늘 님" or "Agent(김하늘 요청)". */
-export const actorLabel = (u: AuthUser | null) => (!u ? '시스템' : u.via === 'agent' ? `Agent(${u.name} 요청)` : `${u.name} 님`);
+export const actorLabel = (u: AuthUser | null) =>
+  !u ? '시스템' : u.kind === 'agent' ? `${u.name}(에이전트)` : u.via === 'agent' ? `Agent(${u.name} 요청)` : `${u.name} 님`;
 
 @Injectable()
 export class ActivityService {
@@ -26,7 +27,7 @@ export class ActivityService {
         taskId: a.taskId ?? null,
         type: a.type,
         actorId: a.actor?.id ?? null,
-        actorKind: a.actor?.via === 'agent' ? 'agent' : 'user',
+        actorKind: a.actor?.via === 'agent' || a.actor?.kind === 'agent' ? 'agent' : 'user',
         text: a.text,
         commentBody: a.commentBody,
         payload: a.payload === undefined ? null : JSON.stringify(a.payload),

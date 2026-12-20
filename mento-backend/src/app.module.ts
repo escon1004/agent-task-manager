@@ -10,6 +10,7 @@ import { AuthGuard } from './common/auth';
 import { AllExceptionsFilter } from './common/errors';
 import { AccessRequestsController, AuthController } from './modules/auth.controller';
 import { AgentController } from './modules/agent.controller';
+import { A2aController } from './modules/a2a.controller';
 import { MembersController } from './modules/members.controller';
 import { EventsController, HealthController, NotificationsController, SearchController } from './modules/misc.controller';
 import { ProjectsController } from './modules/projects.controller';
@@ -68,6 +69,7 @@ const staticModules = existsSync(config.frontendDist)
     SettingsController,
     InternalController,
     AgentController,
+    A2aController,
     MemoriesController,
     ConversationsController,
     AgentSettingsController,

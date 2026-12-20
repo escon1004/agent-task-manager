@@ -12,6 +12,8 @@ export interface RequestContext {
   confirmProposalId: string | null;
   /** Request came in on /mcp/direct (external MCP client; the client's tool approval is the confirm step). */
   direct?: boolean;
+  /** Request came in on /mcp/a2a (A2A channel tools only). */
+  a2a?: boolean;
   /** /mcp/direct auto-login: gets a fresh token after a 401. */
   renewToken?: () => Promise<string>;
 }

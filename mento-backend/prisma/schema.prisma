@@ -42,6 +42,8 @@ model User {
   passwordHash  String?
   /// admin | member
   workspaceRole String   @default("member")
+  /// human | agent (agents have no password and authenticate with an AgentKey)
+  kind          String   @default("human")
   /// active | invited | disabled
   status        String   @default("active")
   searchText    String   @default("")
@@ -53,6 +55,7 @@ model User {
   refreshTokens RefreshToken[]
   absences      Absence[]
   notifications Notification[]  @relation("NotificationRecipient")
+  agentKeys     AgentKey[]
 
   @@index([workspaceId])
 }
@@ -514,4 +517,39 @@ model SearchIndexState {
 
   @@index([kind, refId])
   @@index([hasDense])
+}
+
+/// API key of an agent user (A2A). Only the sha256 hash is stored; the raw key (mak_...) is shown once.
+model AgentKey {
+  id         String    @id @default(uuid())
+  userId     String
+  tokenHash  String    @unique
+  name       String    @default("default")
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// A2A channel: project channel (taskId null) or task thread. toId + readAt make the recipient's inbox.
+model ChannelMessage {
+  id         String    @id @default(uuid())
+  projectId  String
+  taskId     String?
+  fromId     String
+  toId       String?
+  /// message | assign | accept | progress | result | reject | done
+  kind       String    @default("message")
+  body       String
+  statusFrom String?
+  statusTo   String?
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([projectId, createdAt])
+  @@index([taskId, createdAt])
+  @@index([toId, readAt])
 }

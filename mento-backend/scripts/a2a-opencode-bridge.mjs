@@ -1,0 +1,103 @@
+// Wakes an OpenCode session when an A2A message arrives for an agent (docs/A2A_DESIGN.md "깨우기").
+// Listens to the project SSE stream with the agent's key; on channel.message addressed to the agent it runs
+//   opencode run -s <session> -m <model> --auto "<check your inbox>"
+// in OPENCODE_DIR (whose opencode.json points at mento-mcp /mcp/a2a). One run at a time; messages that arrive
+// during a run trigger one more run afterwards.
+//
+//   OPENCODE_BIN=... OPENCODE_SESSION=ses_... OPENCODE_DIR=D:\path OPENCODE_MODEL=dgx/Mistral-5-Nano \
+//   node scripts/a2a-opencode-bridge.mjs mistral [logfile.jsonl]
+import { spawn } from 'node:child_process';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const [handle = 'mistral', logFile] = process.argv.slice(2);
+const keys = JSON.parse(readFileSync(process.env.A2A_KEYS ?? resolve(root, '.data', 'a2a-keys.json'), 'utf8'));
+const me = keys.agents[handle];
+if (!me) throw new Error(`no agent ${handle} in a2a-keys.json`);
+const bin = process.env.OPENCODE_BIN ?? 'opencode';
+const session = process.env.OPENCODE_SESSION;
+const model = process.env.OPENCODE_MODEL ?? 'dgx/Mistral-5-Nano';
+const dir = process.env.OPENCODE_DIR ?? process.cwd();
+const PROMPT =
+  process.env.BRIDGE_PROMPT ??
+  'A2A 우편함에 새 메시지가 왔어. mento-a2a 도구로 처리해: 1) check_inbox 2) 작업 배정(assign)이면 report_task(kind=accept) 3) get_task로 내용 확인 후 요청한 작업 수행 4) report_task(kind=result, body=결과 전문). ' +
+  '질문(message)이면 답을 report_task(kind=message)로. 검토 피드백이면 반영해서 다시 result. 끝나면 한 줄로 무엇을 했는지 말해.';
+
+const log = (event, data = {}) => {
+  const line = JSON.stringify({ t: new Date().toISOString(), event, ...data });
+  console.log(line);
+  if (logFile) appendFileSync(logFile, line + '\n');
+};
+
+let running = false;
+let pending = false;
+async function wake(reason) {
+  if (running) return void (pending = true);
+  running = true;
+  try {
+    do {
+      pending = false;
+      log('wake', { reason, session });
+      const args = ['run', ...(session ? ['-s', session] : []), '-m', model, '--format', 'json', '--auto', PROMPT];
+      const out = await new Promise((res) => {
+        const p = spawn(bin, args, { cwd: dir, windowsHide: true });
+        let buf = '';
+        p.stdout.on('data', (d) => (buf += d));
+        p.stderr.on('data', (d) => (buf += d));
+        p.on('close', (code) => res({ code, buf }));
+      });
+      const tools = [];
+      let text = '';
+      for (const l of out.buf.split(/\r?\n/)) {
+        try {
+          const e = JSON.parse(l);
+          if (e.type === 'tool_use') tools.push(...(e.part?.state?.metadata?.metadata?.toolCalls?.map((x) => x.tool) ?? [e.part?.tool]));
+          if (e.type === 'text') text = e.part?.text ?? text;
+        } catch {}
+      }
+      log('run_done', { code: out.code, tools, text: text.slice(0, 2000) });
+    } while (pending);
+  } finally {
+    running = false;
+  }
+}
+
+async function listen() {
+  const url = `${keys.backendUrl}/projects/${keys.projectId}/events?access_token=${encodeURIComponent(me.key)}`;
+  for (;;) {
+    try {
+      const res = await fetch(url, { headers: { Accept: 'text/event-stream' } });
+      if (!res.ok) throw new Error(`SSE ${res.status}`);
+      log('sse_open', { agent: handle, projectId: keys.projectId });
+      const dec = new TextDecoder();
+      let buf = '';
+      for await (const chunk of res.body) {
+        buf += dec.decode(chunk, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const block = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          const type = /^event: ?(.*)$/m.exec(block)?.[1];
+          const data = /^data: ?(.*)$/m.exec(block)?.[1];
+          if (type !== 'channel.message' || !data) continue;
+          const m = JSON.parse(data);
+          if (m.to?.id !== me.id || m.from?.id === me.id) continue;
+          log('inbox', { from: m.from?.name, kind: m.kind, taskId: m.taskId, body: m.body.slice(0, 300) });
+          void wake(`${m.kind} from ${m.from?.name}`);
+        }
+      }
+    } catch (e) {
+      log('sse_error', { message: String(e?.message ?? e) });
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
+listen();
+// pick up anything already waiting
+fetch(`${keys.backendUrl}/a2a/inbox?peek=1`, { headers: { Authorization: `Bearer ${me.key}` } })
+  .then((r) => r.json())
+  .then((j) => j.items?.length && wake(`${j.items.length} waiting`))
+  .catch(() => {});
