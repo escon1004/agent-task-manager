@@ -24,6 +24,7 @@ import { TasksController } from './modules/tasks.controller';
 import { UsersController } from './modules/users.controller';
 import { AccessService } from './services/access.service';
 import { ActivityService } from './services/activity.service';
+import { BlueStarService } from './services/bluestar.service';
 import { DashboardService } from './services/dashboard.service';
 import { EventsService } from './services/events.service';
 import { LlmService } from './services/llm.service';
@@ -79,6 +80,7 @@ const staticModules = existsSync(config.frontendDist)
     prismaProvider,
     AccessService,
     ActivityService,
+    BlueStarService,
     EventsService,
     NotificationsService,
     TaskQueryService,
