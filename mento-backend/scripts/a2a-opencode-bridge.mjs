@@ -25,7 +25,12 @@ const PROMPT =
   process.env.BRIDGE_PROMPT ??
   'A2A 우편함에 새 메시지가 왔어. mento-a2a 도구로 처리해: 1) check_inbox 2) 작업 배정(assign)이면 report_task(kind=accept) 3) get_task로 내용 확인 후 요청한 작업 수행 4) report_task(kind=result, body=결과 전문). ' +
   '질문(message)이면 답을 report_task(kind=message)로. 검토 피드백이면 반영해서 다시 result. ' +
-  '서브에이전트(task 도구)는 절대 쓰지 말고 모든 일을 직접 처리해 (로컬 모델이라 병렬 호출이 느려짐). 끝나면 한 줄로 무엇을 했는지 말해.';
+  '서브에이전트(task 도구)는 절대 쓰지 말고 모든 일을 직접 처리해 (로컬 모델이라 병렬 호출이 느려짐). ' +
+  (process.env.BRIDGE_GIT_RULE ??
+    '작업 설명이 커밋을 금지하지 않으면, 검증이 끝난 뒤 바꾼 파일만 경로 지정으로 커밋하고 지금 브랜치를 origin에 푸시해: ' +
+      'git add -- <파일들> && git commit --author="Mistral 5 Nano <mistral-5-nano@users.noreply.local>" -m "<요약>" -m "Written by Mistral 5 Nano via the Mento A2A channel." -- <파일들> && git push -u origin HEAD. ' +
+      '강제 푸시(--force) 금지, 다른 브랜치로 바꾸지 말 것, opencode.json·.env 같은 설정·비밀 파일은 커밋하지 말 것. result 보고에 커밋 해시와 푸시 결과를 넣어. ') +
+  '끝나면 한 줄로 무엇을 했는지 말해.';
 
 const log = (event, data = {}) => {
   const line = JSON.stringify({ t: new Date().toISOString(), event, ...data });
