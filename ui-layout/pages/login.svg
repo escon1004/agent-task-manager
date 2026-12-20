@@ -11,7 +11,7 @@
   <g id="brand-panel">
     <rect x="0" y="0" width="720" height="900" fill="url(#brand-bg)"/>
     <rect x="64" y="56" width="32" height="32" rx="8" fill="#6366F1"/>
-    <text x="108" y="80" font-size="20" font-weight="700" fill="#FFFFFF">Mento</text>
+    <text x="108" y="80" font-size="20" font-weight="700" fill="#FFFFFF">Agent Task Manager</text>
 
     <text x="64" y="300" font-size="40" font-weight="700" fill="#FFFFFF">팀의 모든 일정을</text>
     <text x="64" y="354" font-size="40" font-weight="700" fill="#FFFFFF">한 곳에서 관리하세요</text>
@@ -53,7 +53,7 @@
       <text x="412" y="214" font-size="12" fill="#FFFFFF">담당자에게 알릴까요?</text>
     </g>
 
-    <text x="64" y="852" font-size="12" fill="#9CA3AF">© 2026 Mento</text>
+    <text x="64" y="852" font-size="12" fill="#9CA3AF">© 2026 Agent Task Manager</text>
   </g>
 
   <g id="login-form" font-size="13">

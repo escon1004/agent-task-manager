@@ -1,23 +1,23 @@
-# Mento production image (one image, three processes: backend 4000, agent 4100, mcp 4200; see deploy/docker-compose.yml).
+# Agent Task Manager production image (one image, three processes: backend 4000, agent 4100, mcp 4200; see deploy/docker-compose.yml).
 # Built in GitHub Actions (deploy.yml) and shipped to the server with docker save/load, so the server never builds.
 FROM node:22-bookworm-slim
-LABEL app=mento
+LABEL app=agent-task
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
-COPY mento-frontend/package.json mento-frontend/package-lock.json mento-frontend/
-RUN cd mento-frontend && npm ci --no-audit --no-fund
-COPY mento-backend/package.json mento-backend/package-lock.json mento-backend/
-COPY mento-backend/prisma mento-backend/prisma
+COPY agent-task-frontend/package.json agent-task-frontend/package-lock.json agent-task-frontend/
+RUN cd agent-task-frontend && npm ci --no-audit --no-fund
+COPY agent-task-backend/package.json agent-task-backend/package-lock.json agent-task-backend/
+COPY agent-task-backend/prisma agent-task-backend/prisma
 # full install: the backend start script (scripts/demo.mjs) runs `prisma migrate deploy` and the tsx seed on first start
-RUN cd mento-backend && npm ci --no-audit --no-fund
-COPY mento-agent/package.json mento-agent/package-lock.json mento-agent/
-RUN cd mento-agent && npm ci --omit=dev --no-audit --no-fund
-COPY mento-mcp/package.json mento-mcp/package-lock.json mento-mcp/
-RUN cd mento-mcp && npm ci --omit=dev --no-audit --no-fund
+RUN cd agent-task-backend && npm ci --no-audit --no-fund
+COPY agent-task-agent/package.json agent-task-agent/package-lock.json agent-task-agent/
+RUN cd agent-task-agent && npm ci --omit=dev --no-audit --no-fund
+COPY agent-task-mcp/package.json agent-task-mcp/package-lock.json agent-task-mcp/
+RUN cd agent-task-mcp && npm ci --omit=dev --no-audit --no-fund
 
 COPY . .
-RUN cd mento-frontend && npm run build && rm -rf node_modules
-RUN cd mento-backend && npx prisma generate && npx prisma generate --schema prisma/postgres/schema.prisma && npx nest build
+RUN cd agent-task-frontend && npm run build && rm -rf node_modules
+RUN cd agent-task-backend && npx prisma generate && npx prisma generate --schema prisma/postgres/schema.prisma && npx nest build
 
 ENV NODE_ENV=production TZ=Asia/Seoul

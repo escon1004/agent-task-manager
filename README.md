@@ -1,10 +1,10 @@
-# Mento: AI Agent가 함께 일하는 업무 관리 시스템
+# Agent Task Manager: AI Agent가 함께 일하는 업무 관리 시스템
 
 여러 프로젝트를 만들고, 팀원을 할당하고, 칸반과 간트로 일정을 관리하는 웹 서비스입니다.
 오른쪽 Agent 패널에 "이번 주 지연된 Task 알려줘", "그거 담당자한테 알림 보내줘"처럼 말하면 Agent가 프로젝트 데이터를 찾아보고 답합니다.
 데이터를 바꾸는 일은 사용자가 확인 버튼을 누른 뒤에만 실행합니다.
 
-![Mento 대시보드와 Agent 패널](docs/screenshots/dashboard.png)
+![Agent Task Manager 대시보드와 Agent 패널](docs/screenshots/dashboard.png)
 
 > 시연용 프로젝트입니다. Docker 없이 Node.js 프로세스와 SQLite만으로 돌아가고, 시연 기준일은 `2026-12-06`으로 고정되어 있습니다.
 
@@ -111,7 +111,7 @@
 
 - Qdrant 연결: 로컬 Qdrant나 Qdrant Cloud의 URL·API 키·컬렉션을 넣습니다. 캡처의 URL은 가렸습니다.
 - 하이브리드 검색: 기본 방식(하이브리드·의미·키워드), 색인 대상(Task·체크리스트·댓글), BM25 토큰화(한글 2글자 단위), 후보 수를 정합니다.
-- 색인 상태: 컬렉션 `mento_tasks_v2`에 별칭 `mento_tasks`가 걸려 있고, Task 65개와 댓글 7개가 벡터 78개로 색인되어 있습니다. **전체 재색인**은 새 컬렉션을 다 만든 뒤 별칭을 옮기므로, 재색인 중에도 검색이 됩니다.
+- 색인 상태: 컬렉션 `agent_task_tasks_v2`에 별칭 `agent_task_tasks`가 걸려 있고, Task 65개와 댓글 7개가 벡터 78개로 색인되어 있습니다. **전체 재색인**은 새 컬렉션을 다 만든 뒤 별칭을 옮기므로, 재색인 중에도 검색이 됩니다.
 
 ### 설정 > 메모리
 
@@ -150,16 +150,16 @@ flowchart LR
 
 | 패키지 | 역할 | 기술 |
 |---|---|---|
-| [`mento-frontend`](mento-frontend) | 웹 화면 (데스크톱·모바일) | React 18, Vite, TypeScript, react-markdown |
-| [`mento-backend`](mento-backend) | REST API, 권한, 알림, 검색 색인, Agent 대화 중계·메모리 | NestJS 11, Prisma 6, SQLite, Zod, Qdrant JS client |
-| [`mento-agent`](mento-agent) | 상태를 저장하지 않는 Agent. 대화 맥락은 백엔드가 매번 보냅니다 | LangChain.js 1.x (`createAgent`), `@langchain/mcp-adapters`, ChatOpenAI(baseURL) |
-| [`mento-mcp`](mento-mcp) | 프로젝트 데이터를 Agent에게 도구로 제공합니다(25개) | TypeScript MCP SDK, Streamable HTTP |
+| [`agent-task-frontend`](agent-task-frontend) | 웹 화면 (데스크톱·모바일) | React 18, Vite, TypeScript, react-markdown |
+| [`agent-task-backend`](agent-task-backend) | REST API, 권한, 알림, 검색 색인, Agent 대화 중계·메모리 | NestJS 11, Prisma 6, SQLite, Zod, Qdrant JS client |
+| [`agent-task-agent`](agent-task-agent) | 상태를 저장하지 않는 Agent. 대화 맥락은 백엔드가 매번 보냅니다 | LangChain.js 1.x (`createAgent`), `@langchain/mcp-adapters`, ChatOpenAI(baseURL) |
+| [`agent-task-mcp`](agent-task-mcp) | 프로젝트 데이터를 Agent에게 도구로 제공합니다(25개) | TypeScript MCP SDK, Streamable HTTP |
 | [`ui-layout`](ui-layout) | 화면 시안(SVG)과 컴포넌트 정의, PNG 빌드 스크립트 | SVG, PowerShell |
 
 **설계 원칙**
 
 - **권한은 백엔드 한 곳에서 판단합니다.** Agent와 MCP는 요청한 사용자의 짧은 위임 토큰(5분)으로 백엔드를 호출하므로, 사용자가 화면에서 못 하는 일은 Agent도 못 합니다.
-- **쓰기는 항상 제안 → 확인 순서입니다.** MCP 쓰기 도구는 제안(15분 유효)만 만들고, 사용자가 확인을 눌러야 백엔드가 `X-Mento-Confirm` 헤더를 붙여 적용합니다. Agent가 바꾼 기록은 `Agent(김하늘 요청)이 …`로 남습니다.
+- **쓰기는 항상 제안 → 확인 순서입니다.** MCP 쓰기 도구는 제안(15분 유효)만 만들고, 사용자가 확인을 눌러야 백엔드가 `X-Agent-Task-Confirm` 헤더를 붙여 적용합니다. Agent가 바꾼 기록은 `Agent(김하늘 요청)이 …`로 남습니다.
 - **Agent는 상태를 저장하지 않습니다.** 대화 기록, 요약, 장기 메모리는 백엔드가 저장합니다. 그래서 Agent 프로세스를 재시작해도 대화가 이어집니다.
 - **외부 서비스가 없어도 시연할 수 있습니다.** LLM이 없으면 내장 mock Agent가 답하고, Qdrant가 없으면 SQLite 검색으로 대신합니다.
 
@@ -169,7 +169,7 @@ flowchart LR
 
 ```powershell
 # 1) Backend: 설치 → DB 생성·시드 → 실행 (:4000)
-cd mento-backend
+cd agent-task-backend
 npm install
 npm run demo:reset
 npm run demo
@@ -177,7 +177,7 @@ npm run demo
 
 ```powershell
 # 2) Frontend (:5174, /api/v1 은 Vite proxy 로 :4000 에 연결)
-cd mento-frontend
+cd agent-task-frontend
 npm install
 npm run dev
 ```
@@ -189,7 +189,7 @@ npm run dev
 
 ```powershell
 # 3) MCP 서버 (:4200)
-cd mento-mcp
+cd agent-task-mcp
 npm install
 copy .env.example .env
 npm start
@@ -197,13 +197,13 @@ npm start
 
 ```powershell
 # 4) Agent (:4100). .env 의 INTERNAL_TOKEN 은 백엔드 .env 와 같은 값이어야 합니다
-cd mento-agent
+cd agent-task-agent
 npm install
 copy .env.example .env
 npm start
 ```
 
-1. `mento-backend/.env`에서 `AGENT_MODE=llm`으로 바꾸고 백엔드를 재시작합니다.
+1. `agent-task-backend/.env`에서 `AGENT_MODE=llm`으로 바꾸고 백엔드를 재시작합니다.
 2. 화면의 **설정 > LLM**에서 OpenAI 호환 서버를 연결합니다. OpenRouter, OpenAI, Ollama, vLLM, LM Studio 모두 됩니다.
    - 예: Ollama → Base URL `http://localhost:11434/v1`, 모델 `qwen2.5:7b`, 임베딩 `bge-m3`
 3. 오른쪽 Agent 패널에 "지연된 task 알려줘"를 입력합니다.
@@ -220,7 +220,7 @@ npm start
 
 ## 시드 계정
 
-모든 계정의 비밀번호는 `mento1234`입니다. **시연용 데이터입니다.**
+모든 계정의 비밀번호는 `agent-task1234`입니다. **시연용 데이터입니다.**
 
 | 계정 | 이름 | 역할 |
 |---|---|---|
@@ -251,7 +251,7 @@ sequenceDiagram
     AG-->>BE: SSE tool / delta / done {message, actions, newSummary, memoryCandidates}
     BE-->>UI: SSE 그대로 중계 + 메시지·요약·메모리 저장
     UI->>BE: POST /agent/actions/{actionId} {confirm:true}
-    BE->>AG: POST /v1/actions → MCP apply_proposal (X-Mento-Confirm)
+    BE->>AG: POST /v1/actions → MCP apply_proposal (X-Agent-Task-Confirm)
 ```
 
 ### MCP 도구 (25개)
@@ -281,7 +281,7 @@ sequenceDiagram
 - **질의:** Query API로 의미·키워드 후보를 50건씩 가져와 RRF로 합치고, Task 단위로 묶어(`group_by`) 돌려줍니다.
 - **운영:**
   - 변경분은 outbox 작업자가 비동기로 색인합니다.
-  - 재색인은 새 컬렉션 `mento_tasks_v{n}`을 다 만든 뒤 별칭 `mento_tasks`를 옮기는 방식이라, 재색인 중에도 검색이 됩니다.
+  - 재색인은 새 컬렉션 `agent_task_tasks_v{n}`을 다 만든 뒤 별칭 `agent_task_tasks`를 옮기는 방식이라, 재색인 중에도 검색이 됩니다.
   - 장애 시 키워드 전용 → SQLite 순으로 대신합니다.
 - **연결:** 설정 > 검색에서 로컬 `qdrant.exe` 또는 **Qdrant Cloud** URL과 API 키를 넣습니다. URL이나 키가 바뀌면 저장하는 순간 재색인이 시작됩니다.
 
@@ -310,42 +310,42 @@ sequenceDiagram
 
 ## Claude Code에서 MCP로 다루기
 
-로컬에서만 열리는 `/mcp/direct` 주소로 Claude Code나 Claude Desktop이 Mento를 직접 다룰 수 있습니다.
+로컬에서만 열리는 `/mcp/direct` 주소로 Claude Code나 Claude Desktop이 Agent Task Manager를 직접 다룰 수 있습니다.
 
 ```powershell
-# mento-mcp/.env
+# agent-task-mcp/.env
 #   MCP_DIRECT_ENABLED=1
 #   MCP_DIRECT_EMAIL=haneul@example.com
 #   MCP_DIRECT_PASSWORD=<시드 비밀번호>
-claude mcp add --transport http mento http://localhost:4200/mcp/direct
+claude mcp add --transport http agent-task http://localhost:4200/mcp/direct
 ```
 
 - **로그인:** MCP 서버가 `.env`의 계정으로 직접 로그인하고, 토큰이 만료되면 다시 로그인합니다.
 - **접속 제한:** loopback 주소, `localhost` Host만 받습니다. 브라우저의 다른 출처(Origin)는 거절합니다(DNS rebinding 방지).
 - **확인 단계:** 확인 헤더 대신 **MCP 클라이언트의 도구 승인 창**이 그 역할을 합니다(`apply_proposal`에 `destructiveHint: true`).
 - **예:** "claude 시연 프로젝트를 만들고 박민수를 매니저로 넣은 뒤 결제 API 점검 Task를 만들어줘"
-- 자세한 내용은 [`mento-mcp/README.md`](mento-mcp/README.md)를 보세요.
+- 자세한 내용은 [`agent-task-mcp/README.md`](agent-task-mcp/README.md)를 보세요.
 
 ## 테스트
 
 ```powershell
-cd mento-backend; npm test   # unit(BM25) + smoke(API 116개) + agent E2E + SSE 타이밍 + 검색 recall@5
-cd mento-mcp;     npm test   # 도구 단위 테스트 + /mcp/direct (mock backend)
-cd mento-agent;   npm test   # Agent 단위 테스트 (fake LLM)
-cd mento-frontend; npm run build
+cd agent-task-backend; npm test   # unit(BM25) + smoke(API 116개) + agent E2E + SSE 타이밍 + 검색 recall@5
+cd agent-task-mcp;     npm test   # 도구 단위 테스트 + /mcp/direct (mock backend)
+cd agent-task-agent;   npm test   # Agent 단위 테스트 (fake LLM)
+cd agent-task-frontend; npm run build
 ```
 
-- 백엔드 테스트는 모두 일회용 DB와 별도 포트를 씁니다. `.data/mento.db`와 `:4000`은 건드리지 않습니다.
-- 실제 백엔드에 붙이는 E2E: `mento-mcp/test/e2e-backend.ts`, `mento-agent/test/e2e-backend.ts`. 비밀번호는 `E2E_PASSWORD` 환경변수로만 받습니다.
+- 백엔드 테스트는 모두 일회용 DB와 별도 포트를 씁니다. `.data/agent-task.db`와 `:4000`은 건드리지 않습니다.
+- 실제 백엔드에 붙이는 E2E: `agent-task-mcp/test/e2e-backend.ts`, `agent-task-agent/test/e2e-backend.ts`. 비밀번호는 `E2E_PASSWORD` 환경변수로만 받습니다.
 
 ## 폴더 구조
 
 ```
-mento/
-├── mento-frontend/   React 앱 (src/api: httpApi·mock 전환, src/components/chat: Agent 패널)
-├── mento-backend/    NestJS API (src/modules: 컨트롤러, src/search: Qdrant·BM25, prisma: 스키마·시드, scripts: demo·smoke·e2e)
-├── mento-agent/      LangChain.js Agent (src/llmAgent.ts, mock 모드, fake LLM 서버)
-├── mento-mcp/        MCP 서버 (src/tools: read·analysis·write·manage, src/directAuth.ts)
+agent-task/
+├── agent-task-frontend/   React 앱 (src/api: httpApi·mock 전환, src/components/chat: Agent 패널)
+├── agent-task-backend/    NestJS API (src/modules: 컨트롤러, src/search: Qdrant·BM25, prisma: 스키마·시드, scripts: demo·smoke·e2e)
+├── agent-task-agent/      LangChain.js Agent (src/llmAgent.ts, mock 모드, fake LLM 서버)
+├── agent-task-mcp/        MCP 서버 (src/tools: read·analysis·write·manage, src/directAuth.ts)
 └── ui-layout/        SVG 시안 → screens/*.png (build.ps1), COMPONENTS.md
 ```
 
@@ -353,7 +353,7 @@ mento/
 
 ## 보안 메모
 
-- `.env` 파일은 저장소에 올리지 않습니다. `*.env.example`(자리표시자)과 `mento-backend/.env.demo`(시연 기본값)만 올립니다.
+- `.env` 파일은 저장소에 올리지 않습니다. `*.env.example`(자리표시자)과 `agent-task-backend/.env.demo`(시연 기본값)만 올립니다.
 - `.env.demo`의 `JWT_SECRET`, `INTERNAL_TOKEN`, `LLM_SECRET_KEY`는 **공개된 시연용 값**입니다. 실제 키를 저장하기 전에 `.env`에서 길고 무작위인 값으로 바꾸세요.
   - 예: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`
 - 비밀번호는 Argon2로 해시합니다. Refresh 토큰은 HttpOnly 쿠키에 담고, DB에는 해시로 저장합니다.

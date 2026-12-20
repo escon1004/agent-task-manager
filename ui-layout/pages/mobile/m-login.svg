@@ -5,7 +5,7 @@
   <rect x="322.5" y="16.5" width="24" height="12" rx="3" fill="none" stroke="#111827"/><rect x="325" y="19" width="17" height="7" rx="1.5" fill="#111827"/>
 
   <rect x="163.5" y="112" width="48" height="48" rx="12" fill="#6366F1"/>
-  <text x="187.5" y="196" font-size="22" font-weight="700" fill="#111827" text-anchor="middle">Mento</text>
+  <text x="187.5" y="196" font-size="22" font-weight="700" fill="#111827" text-anchor="middle">Agent Task Manager</text>
   <text x="187.5" y="220" font-size="13" fill="#6B7280" text-anchor="middle">팀의 모든 일정을 한 곳에서</text>
 
   <g font-size="14">

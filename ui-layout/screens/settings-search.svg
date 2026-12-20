@@ -7,7 +7,7 @@
 
   <g id="header-logo">
     <rect x="20" y="18" width="28" height="28" rx="6" fill="#6366F1"/>
-    <text x="60" y="40" font-size="18" font-weight="700" fill="#FFFFFF">Mento</text>
+    <text x="60" y="40" font-size="18" font-weight="700" fill="#FFFFFF">Agent Task Manager</text>
   </g>
 
   <g id="header-search">
@@ -125,7 +125,7 @@
       <rect x="372.5" y="234.5" width="219" height="39" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
       <text x="388" y="259" fill="#9CA3AF">키 없음 (선택 입력)</text>
       <rect x="608.5" y="234.5" width="155" height="39" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
-      <text x="624" y="259">mento_tasks</text>
+      <text x="624" y="259">agent_task_tasks</text>
     </g>
   </g>
 
@@ -177,7 +177,7 @@
     <text x="56" y="570" font-size="15" font-weight="600" fill="#111827">색인 상태</text>
     <rect x="300" y="556" width="84" height="22" rx="11" fill="#D1FAE5"/>
     <text x="342" y="571" font-size="12" font-weight="600" fill="#047857" text-anchor="middle">최신 · 대기 0</text>
-    <text x="56" y="598" font-size="12" fill="#6B7280">컬렉션 mento_tasks_v1 → 별칭 mento_tasks</text>
+    <text x="56" y="598" font-size="12" fill="#6B7280">컬렉션 agent_task_tasks_v1 → 별칭 agent_task_tasks</text>
 
     <g text-anchor="middle">
       <rect x="56" y="614" width="98" height="64" rx="8" fill="#F9FAFB"/>

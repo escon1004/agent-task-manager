@@ -1,69 +1,69 @@
-# Mento on the shared Tencent Lighthouse box (task.bluestar.games), compose project "mento" in /opt/mento.
-# - The box's Caddy (crusader compose project) owns 80/443 and proxies task.bluestar.games -> mento-backend:4000
+# Agent Task Manager on the shared Tencent Lighthouse box (task.bluestar.games), compose project "agent-task" in /opt/agent-task.
+# - The box's Caddy (crusader compose project) owns 80/443 and proxies task.bluestar.games -> agent-task-backend:4000
 #   over the external docker network crusader-web. No host ports are published here.
 # - agent (4100) and mcp (4200) are only on this project's own network.
-# - Secrets (JWT_SECRET, INTERNAL_TOKEN, LLM_SECRET_KEY, SEED_PASSWORD) live in /opt/mento/.env, generated once on the server by remote-deploy.sh.
-# - SQLite file: /opt/mento/data/mento.db: first-start source only (copied into Redis + Postgres once); afterwards Redis is live data and Postgres the durable copy.
-# - Data: shared services-redis (STORE=redis, keys ch:{mento}:*) and shared portal-db (DB mento) on the external network crusader-back; no DB containers here.
-name: mento
+# - Secrets (JWT_SECRET, INTERNAL_TOKEN, LLM_SECRET_KEY, SEED_PASSWORD) live in /opt/agent-task/.env, generated once on the server by remote-deploy.sh.
+# - SQLite file: /opt/agent-task/data/agent-task.db: first-start source only (copied into Redis + Postgres once); afterwards Redis is live data and Postgres the durable copy.
+# - Data: shared services-redis (STORE=redis, keys ch:{agent-task}:*) and shared portal-db (DB agent_task) on the external network crusader-back; no DB containers here.
+name: agent-task
 
 services:
-  mento-backend: # unique name: every service name is a DNS name on crusader-web, where Crusader already has "backend"
-    image: mento:latest
+  agent-task-backend: # unique name: every service name is a DNS name on crusader-web, where Crusader already has "backend"
+    image: agent-task:latest
     restart: unless-stopped
-    working_dir: /app/mento-backend
+    working_dir: /app/agent-task-backend
     command: ["node", "scripts/demo.mjs"]
     env_file: [.env]
     environment:
       ENV_FILE: .env.demo # demo defaults for anything not set here or in .env
       PORT: "4000"
-      DATABASE_URL: file:../.data/mento.db
+      DATABASE_URL: file:../.data/agent-task.db
       COOKIE_SECURE: "true"
       CORS_ORIGIN: https://task.bluestar.games
-      FRONTEND_DIST: ../mento-frontend/dist
-      AGENT_URL: http://mento-agent:4100
-      BACKEND_PUBLIC_URL: http://mento-backend:4000/api/v1
+      FRONTEND_DIST: ../agent-task-frontend/dist
+      AGENT_URL: http://agent-task-agent:4100
+      BACKEND_PUBLIC_URL: http://agent-task-backend:4000/api/v1
       AGENT_MODE: llm # chat needs an LLM set in 설정 > LLM (409 until then); agent down -> built-in mock
       LOG_PRETTY: "false"
       STORE: redis
       REDIS_URL: redis://services-redis:6379
-      MCP_RELAY_URL: http://mento-mcp:4200 # public https://task.bluestar.games/mcp/a2a (agent key required)
+      MCP_RELAY_URL: http://agent-task-mcp:4200 # public https://task.bluestar.games/mcp/a2a (agent key required)
       BLUESTAR_LOGIN: "true"
-      AUTH_CLIENT_ID: mento
+      AUTH_CLIENT_ID: agent-task
       PUBLIC_URL: https://task.bluestar.games
     volumes:
-      - ./data:/app/mento-backend/.data
+      - ./data:/app/agent-task-backend/.data
     networks:
       default: {}
       web: {}
       back: {}
 
-  mento-agent:
-    image: mento:latest
+  agent-task-agent:
+    image: agent-task:latest
     restart: unless-stopped
-    working_dir: /app/mento-agent
+    working_dir: /app/agent-task-agent
     command: ["node", "--import", "tsx", "src/index.ts"]
     env_file: [.env]
     environment:
       PORT: "4100"
-      MCP_URL: http://mento-mcp:4200/mcp
-      BACKEND_URL: http://mento-backend:4000/api/v1
+      MCP_URL: http://agent-task-mcp:4200/mcp
+      BACKEND_URL: http://agent-task-backend:4000/api/v1
       AGENT_MODE: llm
-    depends_on: [mento-backend, mento-mcp]
+    depends_on: [agent-task-backend, agent-task-mcp]
 
-  mento-mcp:
-    image: mento:latest
+  agent-task-mcp:
+    image: agent-task:latest
     restart: unless-stopped
-    working_dir: /app/mento-mcp
+    working_dir: /app/agent-task-mcp
     command: ["node", "--import", "tsx", "src/index.ts"]
     environment:
       PORT: "4200"
-      BACKEND_URL: http://mento-backend:4000/api/v1
+      BACKEND_URL: http://agent-task-backend:4000/api/v1
       DEMO_TODAY: "2026-12-06"
       MOCK_BACKEND: "0"
       MCP_DIRECT_ENABLED: "0"
       FRONTEND_URL: https://task.bluestar.games
-    depends_on: [mento-backend]
+    depends_on: [agent-task-backend]
 
 networks:
   web:

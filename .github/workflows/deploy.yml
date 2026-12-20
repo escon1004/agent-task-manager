@@ -1,16 +1,16 @@
-# Mento production deploy (task.bluestar.games, shared Tencent Lighthouse box with Crusader).
+# Agent Task Manager production deploy (task.bluestar.games, shared Tencent Lighthouse box with Crusader).
 # Run: Actions -> deploy -> Run workflow (or: gh workflow run deploy.yml)
 # 1) build the image here (deploy/Dockerfile) and ship it with docker save, so the server never builds
-# 2) upload image + compose to /tmp, run deploy/remote-deploy.sh (docker load, compose project "mento" in /opt/mento)
+# 2) upload image + compose to /tmp, run deploy/remote-deploy.sh (docker load, compose project "agent-task" in /opt/agent-task)
 # 3) check https://task.bluestar.games/api/v1/health through Caddy
-# Needs: secret DEPLOY_SSH_KEY (ed25519, Mento's own key), vars DEPLOY_HOST, DEPLOY_USER.
+# Needs: secret DEPLOY_SSH_KEY (ed25519, Agent Task Manager's own key), vars DEPLOY_HOST, DEPLOY_USER.
 name: deploy
 
 on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-mento
+  group: deploy-agent-task
   cancel-in-progress: false
 
 env:
@@ -25,9 +25,9 @@ jobs:
 
       - name: Build image
         run: |
-          docker build -f deploy/Dockerfile -t mento:latest .
-          docker save mento:latest | gzip -1 > mento-image.tar.gz
-          ls -la mento-image.tar.gz
+          docker build -f deploy/Dockerfile -t agent-task:latest .
+          docker save agent-task:latest | gzip -1 > agent-task-image.tar.gz
+          ls -la agent-task-image.tar.gz
 
       - name: SSH setup
         env:
@@ -43,10 +43,10 @@ jobs:
           TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
         run: |
           sed -i 's/\r$//' deploy/remote-deploy.sh deploy/docker-compose.yml
-          scp -o BatchMode=yes mento-image.tar.gz "$TARGET:/tmp/mento-image.tar.gz"
-          scp -o BatchMode=yes deploy/docker-compose.yml "$TARGET:/tmp/mento-compose.yml"
-          scp -o BatchMode=yes deploy/remote-deploy.sh "$TARGET:/tmp/mento-remote-deploy.sh"
-          ssh -o BatchMode=yes "$TARGET" 'sh /tmp/mento-remote-deploy.sh; rc=$?; rm -f /tmp/mento-remote-deploy.sh; exit $rc'
+          scp -o BatchMode=yes agent-task-image.tar.gz "$TARGET:/tmp/agent-task-image.tar.gz"
+          scp -o BatchMode=yes deploy/docker-compose.yml "$TARGET:/tmp/agent-task-compose.yml"
+          scp -o BatchMode=yes deploy/remote-deploy.sh "$TARGET:/tmp/agent-task-remote-deploy.sh"
+          ssh -o BatchMode=yes "$TARGET" 'sh /tmp/agent-task-remote-deploy.sh; rc=$?; rm -f /tmp/agent-task-remote-deploy.sh; exit $rc'
 
       - name: Health check through Caddy
         run: |

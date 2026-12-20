@@ -1,9 +1,9 @@
 #!/bin/sh
-# Runs on the server (ssh from .github/workflows/deploy.yml). Expects /tmp/mento-image.tar.gz and /tmp/mento-compose.yml.
+# Runs on the server (ssh from .github/workflows/deploy.yml). Expects /tmp/agent-task-image.tar.gz and /tmp/agent-task-compose.yml.
 set -eu
-D=/opt/mento
+D=/opt/agent-task
 sudo mkdir -p "$D/data"
-sudo cp /tmp/mento-compose.yml "$D/docker-compose.yml"
+sudo cp /tmp/agent-task-compose.yml "$D/docker-compose.yml"
 cd "$D"
 
 # secrets: generated on the server (each key only if missing), never in the repo, Actions or logs
@@ -15,26 +15,26 @@ for k in JWT_SECRET INTERNAL_TOKEN LLM_SECRET_KEY SEED_PASSWORD; do
   fi
 done
 
-# Postgres: shared portal-db (DB mento, user mento). The password lives only in /opt/db/portal/.env (MENTO_DB_PASSWORD);
+# Postgres: shared portal-db (DB agent_task, user agent_task). The password lives only in /opt/db/portal/.env (AGENT_TASK_DB_PASSWORD);
 # the URL is copied into this project's .env once, without printing it. The DB/user must exist on portal-db.
 if ! sudo grep -q "^PG_DATABASE_URL=" .env; then
-  pw=$(sudo grep "^MENTO_DB_PASSWORD=" /opt/db/portal/.env | cut -d= -f2- || true)
-  [ -n "$pw" ] || { echo "ERROR: MENTO_DB_PASSWORD missing in /opt/db/portal/.env (create DB/user mento on portal-db first)"; exit 1; }
-  echo "PG_DATABASE_URL=postgresql://mento:${pw}@portal-db:5432/mento" | sudo tee -a .env >/dev/null
+  pw=$(sudo grep "^AGENT_TASK_DB_PASSWORD=" /opt/db/portal/.env | cut -d= -f2- || true)
+  [ -n "$pw" ] || { echo "ERROR: AGENT_TASK_DB_PASSWORD missing in /opt/db/portal/.env (create DB/user agent_task on portal-db first)"; exit 1; }
+  echo "PG_DATABASE_URL=postgresql://agent_task:${pw}@portal-db:5432/agent_task" | sudo tee -a .env >/dev/null
   unset pw
   echo "added PG_DATABASE_URL to $D/.env"
 fi
 
-gunzip -c /tmp/mento-image.tar.gz | sudo docker load
+gunzip -c /tmp/agent-task-image.tar.gz | sudo docker load
 sudo docker compose up -d --remove-orphans
-sudo docker image prune -f --filter label=app=mento >/dev/null || true
-rm -f /tmp/mento-image.tar.gz /tmp/mento-compose.yml
+sudo docker image prune -f --filter label=app=agent-task >/dev/null || true
+rm -f /tmp/agent-task-image.tar.gz /tmp/agent-task-compose.yml
 
 ok=""
 for i in $(seq 1 40); do
-  if sudo docker compose exec -T mento-backend node -e "fetch('http://127.0.0.1:4000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then ok=1; break; fi
+  if sudo docker compose exec -T agent-task-backend node -e "fetch('http://127.0.0.1:4000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" 2>/dev/null; then ok=1; break; fi
   sleep 3
 done
 sudo docker compose ps --format '{{.Name}} {{.Status}}'
-[ -n "$ok" ] || { echo "ERROR: backend health check failed"; sudo docker compose logs --tail 60 mento-backend; exit 1; }
+[ -n "$ok" ] || { echo "ERROR: backend health check failed"; sudo docker compose logs --tail 60 agent-task-backend; exit 1; }
 echo "backend healthy"

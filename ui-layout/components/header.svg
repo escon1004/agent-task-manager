@@ -4,7 +4,7 @@
 
   <g id="header-logo">
     <rect x="20" y="18" width="28" height="28" rx="6" fill="#6366F1"/>
-    <text x="60" y="40" font-size="18" font-weight="700" fill="#FFFFFF">Mento</text>
+    <text x="60" y="40" font-size="18" font-weight="700" fill="#FFFFFF">Agent Task Manager</text>
   </g>
 
   <g id="header-search">
