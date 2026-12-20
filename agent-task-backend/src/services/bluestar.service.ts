@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { createPublicKey, createVerify, type KeyObject } from 'node:crypto';
+import { addDays, today } from '../common/dates';
+import { ROLES } from '../common/enums';
+import { DEFAULT_MATRIX, PERMISSION_IDS } from '../common/permissions';
 import { config } from '../config';
 import { PrismaService } from './prisma.service';
 
@@ -166,7 +169,11 @@ export class BlueStarService {
 
   async userFor(sub: string, profile?: BlueStarProfile | null) {
     const existing = await this.prisma.user.findUnique({ where: { bluestarId: sub } });
-    if (existing) return existing.status === 'active' ? existing : null;
+    if (existing) {
+      if (existing.status !== 'active') return null;
+      await this.ensureStarterProject(existing);
+      return existing;
+    }
 
     const rawName = typeof profile?.name === 'string' ? profile.name : '';
     const name = (rawName.replace(/\s+/g, ' ').trim() || '사용자').slice(0, 40);
@@ -178,7 +185,7 @@ export class BlueStarService {
     }
 
     const workspace = await this.prisma.workspace.create({ data: { name: `${name}의 워크스페이스` } });
-    return this.prisma.user.create({
+    const user = await this.prisma.user.create({
       data: {
         workspaceId: workspace.id,
         bluestarId: sub,
@@ -187,6 +194,33 @@ export class BlueStarService {
         color: '#4F46E5',
         workspaceRole: 'admin',
         status: 'active',
+      },
+    });
+    await this.ensureStarterProject(user);
+    return user;
+  }
+
+  /** A person with no project sees an empty app, so the first sign-in gets one project they own. */
+  async ensureStarterProject(user: { id: string; workspaceId: string }) {
+    if (await this.prisma.projectMember.count({ where: { userId: user.id } })) return;
+    const name = '내 프로젝트';
+    const start = today();
+    await this.prisma.project.create({
+      data: {
+        workspaceId: user.workspaceId,
+        name,
+        mark: '내',
+        description: '',
+        color: '#4F46E5',
+        startDate: start,
+        endDate: addDays(start, 90),
+        searchText: name,
+        createdById: user.id,
+        permissionsUpdatedById: user.id,
+        members: { create: [{ userId: user.id, role: 'admin', lastOpenedAt: new Date() }] },
+        rolePermissions: {
+          create: PERMISSION_IDS.flatMap((p) => ROLES.map((role) => ({ role, permission: p, allowed: DEFAULT_MATRIX[p][role] }))),
+        },
       },
     });
   }

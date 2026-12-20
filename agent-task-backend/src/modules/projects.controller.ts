@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { CurrentUser, requireWorkspaceAdmin, type AuthUser } from '../common/auth';
 import { isDate, mondayOf, ts } from '../common/dates';
+import { BlueStarService } from '../services/bluestar.service';
 import { ROLES, type Role } from '../common/enums';
 import { Errors } from '../common/errors';
 import { DEFAULT_MATRIX, PERMISSION_DEFS, PERMISSION_IDS, ROLE_INFO, type Permission } from '../common/permissions';
@@ -55,6 +56,7 @@ export class ProjectsController {
     private readonly dashboardSvc: DashboardService,
     private readonly activity: ActivityService,
     private readonly events: EventsService,
+    private readonly bluestar: BlueStarService,
   ) {}
 
   private async projectDto(projectId: string, userId: string) {
@@ -90,6 +92,8 @@ export class ProjectsController {
   @Get()
   @Doc({ summary: '내 프로젝트 목록 (4.1) — lastOpenedAt 최신순, 연 적 없으면 이름순', query: ListQuery, response: S.ProjectList })
   async list(@CurrentUser() u: AuthUser, @Query(zp(ListQuery)) q: z.infer<typeof ListQuery>) {
+    // a workspace owner with no project at all (first sign-in) gets a starter project instead of an empty app
+    if (u.workspaceRole === 'admin' && u.via !== 'agent') await this.bluestar.ensureStarterProject(u);
     const rows = await this.prisma.projectMember.findMany({
       where: {
         userId: u.id,

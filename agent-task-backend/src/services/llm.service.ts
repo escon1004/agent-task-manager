@@ -126,14 +126,17 @@ export class LlmService {
 
   /** Decrypted config (internal use only; never returned to browsers). */
   resolve(c: LlmConfig | null): ResolvedLlm {
-    const chatKey = decrypt(c?.chatApiKeyEnc ?? null);
     const same = c?.embSameAsChat ?? true;
+    // a workspace that has not set its own chat model uses the server default (LLM_DEFAULT_*), if there is one
+    const own = !!(c?.chatBaseUrl && c?.chatModel);
+    const useDefault = !own && !!(config.llmDefaultBaseUrl && config.llmDefaultModel);
+    const chatKey = useDefault ? config.llmDefaultApiKey || null : decrypt(c?.chatApiKeyEnc ?? null);
     return {
       chat: {
         provider: c?.chatProvider ?? 'custom',
-        baseUrl: c?.chatBaseUrl ?? null,
+        baseUrl: useDefault ? config.llmDefaultBaseUrl : (c?.chatBaseUrl ?? null),
         apiKey: chatKey,
-        model: c?.chatModel ?? null,
+        model: useDefault ? config.llmDefaultModel : (c?.chatModel ?? null),
         temperature: c?.chatTemperature ?? 0.2,
         maxTokens: c?.chatMaxTokens ?? 4096,
       },
@@ -144,7 +147,7 @@ export class LlmService {
         model: c?.embModel ?? null,
         dimension: c?.embDimension ?? null,
       },
-      configured: !!(c?.chatBaseUrl && c?.chatModel),
+      configured: own || useDefault,
       updatedAt: ts(c?.updatedAt),
     };
   }

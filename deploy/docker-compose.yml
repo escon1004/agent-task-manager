@@ -28,6 +28,8 @@ services:
       STORE: redis
       REDIS_URL: redis://services-redis:6379
       MCP_RELAY_URL: http://agent-task-mcp:4200 # public https://task.bluestar.games/mcp/a2a (agent key required)
+      LLM_DEFAULT_BASE_URL: https://llm.bluestar.games/v1 # default chat model for workspaces without their own; key: LLM_DEFAULT_API_KEY in .env
+      LLM_DEFAULT_MODEL: Mistral 5 Nano
       BLUESTAR_LOGIN: "true"
       AUTH_CLIENT_ID: agent-task
       PUBLIC_URL: https://task.bluestar.games

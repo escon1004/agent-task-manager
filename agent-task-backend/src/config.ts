@@ -40,6 +40,10 @@ export const config = {
   publicUrl: str('PUBLIC_URL', 'http://localhost:5173'),
   internalToken: str('INTERNAL_TOKEN'),
   llmSecretKey: str('LLM_SECRET_KEY'),
+  /** server-wide chat model for workspaces without their own LLM settings (the key only ever comes from the environment) */
+  llmDefaultBaseUrl: str('LLM_DEFAULT_BASE_URL').replace(/\/+$/, ''),
+  llmDefaultModel: str('LLM_DEFAULT_MODEL'),
+  llmDefaultApiKey: str('LLM_DEFAULT_API_KEY'),
   llmAllowedHosts: list('LLM_ALLOWED_HOSTS', 'localhost,127.0.0.1').map((h) => h.toLowerCase()),
   overloadThreshold: num('OVERLOAD_THRESHOLD', 6),
   heavyThreshold: num('SCHEDULE_HEAVY_THRESHOLD', 4),
