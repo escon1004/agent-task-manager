@@ -25,6 +25,7 @@ import type {
   SearchSettings,
   SearchTestResult,
   Task,
+  TaskThreadMessage,
   TaskSearchItem,
   TaskSearchResult,
   User,
@@ -74,6 +75,7 @@ export interface TaskDto {
   group: Task['group'];
   status: Task['status'];
   priority: Task['priority'];
+  parentId: string | null;
   assigneeId: string;
   participantIds: string[];
   startDate: string;
@@ -97,6 +99,8 @@ interface ChecklistDto {
 }
 interface TaskDetailDto extends TaskDto {
   description: string;
+  parent: { id: string; title: string; status: Task['status'] } | null;
+  subtasks: TaskDto[];
   checklist: ChecklistDto[];
 }
 interface ActivityDto {
@@ -162,6 +166,7 @@ export const toTask = (t: TaskDto, checklist: ChecklistDto[] = []): Task => ({
   group: t.group,
   status: t.status,
   priority: t.priority,
+  parentId: t.parentId,
   assigneeId: t.assigneeId,
   participantIds: t.participantIds,
   start: t.startDate,
@@ -173,7 +178,11 @@ export const toTask = (t: TaskDto, checklist: ChecklistDto[] = []): Task => ({
   // loaded on demand by the task detail (listTaskActivity)
   activity: [],
 });
-const toTaskDetail = (t: TaskDetailDto) => toTask(t, t.checklist);
+const toTaskDetail = (t: TaskDetailDto): Task => ({
+  ...toTask(t, t.checklist),
+  parent: t.parent,
+  subtasks: t.subtasks.map((subtask) => toTask(subtask)),
+});
 
 const relTime = (iso: string) => {
   const diff = (Date.now() - Date.parse(iso)) / 60000;
@@ -288,6 +297,32 @@ export const httpApi: Api = {
       if (last) last.milestoneAfter = m.date;
     }
     return tasks;
+  },
+  getTask,
+  async createSubtask(parentTask, title) {
+    const r = await request<TaskDetailDto>(`/projects/${parentTask.projectId}/tasks`, {
+      method: 'POST',
+      body: {
+        title,
+        parentId: parentTask.id,
+        label: parentTask.label,
+        assigneeId: parentTask.assigneeId,
+        startDate: parentTask.start,
+        endDate: parentTask.end,
+      },
+    });
+    return toTaskDetail(r);
+  },
+  async setTaskParent(taskId, parentId) {
+    await request(`/tasks/${taskId}`, { method: 'PATCH', body: { parentId } });
+    return getTask(taskId);
+  },
+  async listTaskThread(projectId, taskId) {
+    const r = await request<{ items: TaskThreadMessage[] }>(`/projects/${projectId}/channel`, {
+      query: { taskId, limit: 100 },
+      quiet: true,
+    });
+    return [...r.items].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   },
   async updateTaskStatus(taskId, status) {
     await request(`/tasks/${taskId}/move`, { method: 'POST', body: { status } });

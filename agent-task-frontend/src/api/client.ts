@@ -42,6 +42,7 @@ import type {
   Role,
   Task,
   TaskStatus,
+  TaskThreadMessage,
   User,
   WeeklySchedule,
 } from './types';
@@ -363,6 +364,15 @@ const findTask = (id: string) => {
   return t;
 };
 
+const taskDetail = (t: Task): Task => {
+  const parent = t.parentId ? state.tasks.find((x) => x.id === t.parentId) : undefined;
+  return {
+    ...t,
+    parent: parent ? { id: parent.id, title: parent.title, status: parent.status } : null,
+    subtasks: state.tasks.filter((x) => x.parentId === t.id),
+  };
+};
+
 export const mockApi = {
   async login(email: string, password: string, _remember = true): Promise<User> {
     const u = state.users.find((x) => x.email === email.trim().toLowerCase());
@@ -443,6 +453,46 @@ export const mockApi = {
   },
 
   listTasks: (projectId: string) => delay(state.tasks.filter((t) => t.projectId === projectId)),
+
+  getTask: (taskId: string): Promise<Task> => delay(taskDetail(findTask(taskId))),
+
+  async createSubtask(parentTask: Task, title: string): Promise<Task> {
+    const parent = findTask(parentTask.id);
+    if (parent.parentId) throw new Error('하위 Task 아래에는 하위 Task를 둘 수 없어요');
+    const task: Task = {
+      id: `t${Date.now()}`,
+      projectId: parent.projectId,
+      title,
+      label: parent.label,
+      group: parent.group,
+      status: 'todo',
+      priority: parent.priority,
+      parentId: parent.id,
+      assigneeId: parent.assigneeId,
+      participantIds: [],
+      start: parent.start,
+      end: parent.end,
+      checklist: [],
+      activity: [],
+      boardOrder: Date.now(),
+    };
+    state.tasks.push(task);
+    return delay(taskDetail(task));
+  },
+
+  async setTaskParent(taskId: string, parentId: string | null): Promise<Task> {
+    const task = findTask(taskId);
+    if (parentId) {
+      if (parentId === taskId) throw new Error('자기 자신을 상위 Task로 할 수 없어요');
+      const parent = findTask(parentId);
+      if (parent.parentId) throw new Error('하위 Task 아래에는 하위 Task를 둘 수 없어요');
+      if (state.tasks.some((t) => t.parentId === taskId)) throw new Error('하위 Task가 있는 Task는 다른 Task 아래로 옮길 수 없어요');
+    }
+    task.parentId = parentId;
+    return delay(taskDetail(task));
+  },
+
+  listTaskThread: (_projectId: string, _taskId: string): Promise<TaskThreadMessage[]> => delay([]),
 
   async updateTaskStatus(taskId: string, status: TaskStatus): Promise<Task> {
     const t = findTask(taskId);

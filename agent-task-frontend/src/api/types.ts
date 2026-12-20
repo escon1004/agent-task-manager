@@ -78,6 +78,9 @@ export interface Task {
   title: string;
   label: Label;
   status: TaskStatus;
+  parentId?: string | null;
+  parent?: { id: string; title: string; status: TaskStatus } | null;
+  subtasks?: Task[];
   assigneeId: string;
   participantIds: string[];
   priority: Priority;
@@ -92,6 +95,19 @@ export interface Task {
   group: 'plan' | 'design' | 'dev' | 'qa';
   /** position inside its kanban column */
   boardOrder?: number;
+}
+
+export type TaskThreadKind = 'assign' | 'accept' | 'progress' | 'result' | 'reject' | 'done' | 'message';
+
+export interface TaskThreadMessage {
+  id: string;
+  kind: TaskThreadKind;
+  body: string;
+  from: { id: string; name: string; kind: string };
+  to: { id: string; name: string } | null;
+  statusFrom?: string | null;
+  statusTo?: string | null;
+  createdAt: string;
 }
 
 export interface PermissionDef {

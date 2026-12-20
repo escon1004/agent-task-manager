@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../../api/client';
-import type { Activity, Priority, Task, TaskStatus } from '../../api/types';
+import type { Activity, Priority, Task, TaskStatus, TaskThreadMessage } from '../../api/types';
 import { dayDiff, delayDays, mmdd, mmddWd, progressOf } from '../../lib/format';
 import { useApp } from '../../store/AppContext';
+import { Markdown } from '../chat/Markdown';
 import { Avatar, Icon, LabelTag, ProgressBar, Select, StatusBadge, STATUS_LABEL } from '../ui';
 import { ChecklistAdd, ChecklistItem, taskTone } from './TaskParts';
 
@@ -12,8 +14,46 @@ const PRIORITY: Record<Priority, { label: string; color: string }> = {
   low: { label: '낮음', color: '#9CA3AF' },
 };
 
+const THREAD_KIND_LABEL: Record<TaskThreadMessage['kind'], string> = {
+  assign: '배정',
+  accept: '수락',
+  progress: '진행',
+  result: '결과',
+  reject: '거절',
+  done: '완료',
+  message: '메시지',
+};
+
+const threadTime = (iso: string) => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+};
+
+function ThreadMessage({ message }: { message: TaskThreadMessage }) {
+  const [expanded, setExpanded] = useState(false);
+  const long = message.body.length > 600;
+  return (
+    <article className={`td-thread-message ${message.kind === 'result' ? 'td-thread-result' : ''}`}>
+      <div className="td-thread-meta">
+        <strong>{message.from.name}</strong>
+        <span>{THREAD_KIND_LABEL[message.kind]}</span>
+        <time dateTime={message.createdAt}>{threadTime(message.createdAt)}</time>
+      </div>
+      <div className={long && !expanded ? 'td-thread-collapsed' : undefined}>
+        <Markdown text={message.body} />
+      </div>
+      {long && (
+        <button type="button" className="link-btn td-thread-toggle" onClick={() => setExpanded((value) => !value)}>
+          {expanded ? '접기' : '전체 보기'}
+        </button>
+      )}
+    </article>
+  );
+}
+
 export function TaskDetail({ task, onClose, mobile }: { task: Task; onClose: () => void; mobile?: boolean }) {
-  const { userById, toggleChecklist, addChecklistItem, moveTask } = useApp();
+  const { userById, toggleChecklist, addChecklistItem, moveTask, refreshTasks } = useApp();
   const commentRef = useRef<HTMLInputElement>(null);
   const done = task.checklist.filter((c) => c.done).length;
   const total = task.checklist.length;
@@ -24,7 +64,15 @@ export function TaskDetail({ task, onClose, mobile }: { task: Task; onClose: () 
   // activity is loaded per task (GET /tasks/{id}/activities); reload after checklist/status changes
   const [activity, setActivity] = useState<Activity[]>(task.activity);
   const loadedFor = useRef<string | null>(null);
+  const [detail, setDetail] = useState<{ id: string; task: Task } | null>(null);
+  const [thread, setThread] = useState<TaskThreadMessage[]>([]);
+  const [subtaskTitle, setSubtaskTitle] = useState('');
+  const [busy, setBusy] = useState(false);
   const doneSig = `${task.status}:${done}/${total}`;
+  const current: Task = detail?.id === task.id
+    ? { ...task, parentId: detail.task.parentId, parent: detail.task.parent, subtasks: detail.task.subtasks }
+    : task;
+
   useEffect(() => {
     if (mobile) return;
     let live = true;
@@ -39,11 +87,61 @@ export function TaskDetail({ task, onClose, mobile }: { task: Task; onClose: () 
           .catch(() => undefined),
       changed ? 800 : 0,
     );
-    return () => {
-      live = false;
-      window.clearTimeout(t);
-    };
+    return () => { live = false; window.clearTimeout(t); };
   }, [task.id, doneSig, mobile]);
+
+  useEffect(() => {
+    let live = true;
+    setDetail(null);
+    api
+      .getTask(task.id)
+      .then((fresh) => { if (live) setDetail({ id: task.id, task: fresh }); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [task.id]);
+
+  useEffect(() => {
+    let live = true;
+    setThread([]);
+    api
+      .listTaskThread(task.projectId, task.id)
+      .then((items) => { if (live) setThread(items); })
+      .catch(() => { if (live) setThread([]); });
+    return () => { live = false; };
+  }, [task.id, task.projectId]);
+
+  const reloadDetail = async () => {
+    const fresh = await api.getTask(task.id);
+    setDetail({ id: task.id, task: fresh });
+  };
+
+  const removeParent = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.setTaskParent(task.id, null);
+      await Promise.all([reloadDetail(), refreshTasks()]);
+    } catch {
+      // the request wrapper reports permission/server errors
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addSubtask = async () => {
+    const title = subtaskTitle.trim();
+    if (!title || busy) return;
+    setBusy(true);
+    try {
+      await api.createSubtask(task, title);
+      setSubtaskTitle('');
+      await Promise.all([reloadDetail(), refreshTasks()]);
+    } catch {
+      // keep the input so the user can retry
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className={`task-detail ${mobile ? 'mobile' : ''}`}>
@@ -67,6 +165,14 @@ export function TaskDetail({ task, onClose, mobile }: { task: Task; onClose: () 
       </div>
 
       <div className="td-body">
+        {current.parent && (
+          <div className="td-parent">
+            <Link to={`/kanban/task/${current.parent.id}`}>상위 Task: {current.parent.title}</Link>
+            <button type="button" className="link-btn" onClick={() => void removeParent()} disabled={busy}>
+              최상위로 빼기
+            </button>
+          </div>
+        )}
         <LabelTag label={task.label} />
         <h2 className="td-title">{task.title}</h2>
 
@@ -141,6 +247,52 @@ export function TaskDetail({ task, onClose, mobile }: { task: Task; onClose: () 
             ))}
           </ul>
           <ChecklistAdd compact={mobile} onAdd={(t) => addChecklistItem(task.id, t)} />
+        </section>
+
+        {!current.parentId && (
+          <section className="td-subtasks">
+            <div className="td-row">
+              <h3>하위 Task</h3>
+              <span className="td-count">{current.subtasks?.length ?? 0}</span>
+            </div>
+            <ul className="td-subtask-list">
+              {(current.subtasks ?? []).map((subtask) => (
+                <li key={subtask.id}>
+                  <Link to={`/kanban/task/${subtask.id}`} className="td-subtask-link">
+                    <span className="td-subtask-status">{STATUS_LABEL[subtask.status]}</span>
+                    <span className="td-subtask-title">{subtask.title}</span>
+                    <span className="td-subtask-assignee">{userById(subtask.assigneeId)?.name ?? ''}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <form
+              className="td-subtask-add"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void addSubtask();
+              }}
+            >
+              <input
+                value={subtaskTitle}
+                onChange={(event) => setSubtaskTitle(event.target.value)}
+                placeholder="하위 Task 제목"
+                aria-label="하위 Task 제목"
+              />
+              <button type="submit" className="btn btn-secondary" disabled={busy || !subtaskTitle.trim()}>
+                추가
+              </button>
+            </form>
+          </section>
+        )}
+
+        <section className="td-thread">
+          <h3>스레드</h3>
+          {thread.length === 0 ? (
+            <p className="td-note">아직 스레드가 없어요</p>
+          ) : (
+            thread.map((message) => <ThreadMessage key={message.id} message={message} />)
+          )}
         </section>
 
         {!mobile && (

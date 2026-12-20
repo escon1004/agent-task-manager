@@ -25,6 +25,7 @@ interface AppState {
   deleteProject: (id: string) => Promise<void>;
   /** reloads the current project's members (and, when someone new shows up, the people list) */
   refreshMembers: () => void;
+  refreshTasks: () => Promise<void>;
   toggleChecklist: (taskId: string, itemId: string) => void;
   addChecklistItem: (taskId: string, text: string) => void;
   moveTask: (taskId: string, status: TaskStatus) => void;
@@ -104,6 +105,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         .catch(() => undefined),
     [],
   );
+
+  const refreshTasks = useCallback(async () => {
+    const pid = projectId;
+    const fresh = await api.listTasks(pid);
+    setTasks(fresh);
+    setTasksProjectId(pid);
+  }, [projectId]);
 
   useEffect(() => {
     if (ready && projects.some((p) => p.id === projectId)) refreshProjectMembers(projectId);
@@ -248,12 +256,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateProject,
       deleteProject,
       refreshMembers: () => void refreshProjectMembers(projectId),
+      refreshTasks,
       toggleChecklist,
       addChecklistItem,
       moveTask,
       changeRole,
     }),
-    [ready, authed, me, users, projects, projectId, allMembers, tasks, tasksProjectId, userById, myRoleIn, login, logout, switchProject, createProject, updateProject, deleteProject, refreshProjectMembers, toggleChecklist, addChecklistItem, moveTask, changeRole],
+    [ready, authed, me, users, projects, projectId, allMembers, tasks, tasksProjectId, userById, myRoleIn, login, logout, switchProject, createProject, updateProject, deleteProject, refreshProjectMembers, refreshTasks, toggleChecklist, addChecklistItem, moveTask, changeRole],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
