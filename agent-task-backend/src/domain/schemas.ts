@@ -18,8 +18,8 @@ const Project = z.object({
   mark: z.string(),
   description: z.string(),
   color: z.string(),
-  startDate: date,
-  endDate: date,
+  startDate: date.or(z.literal('')).describe("'' = no period"),
+  endDate: date.or(z.literal('')),
   myRole: z.enum(ROLES),
   memberCount: z.number().int(),
   taskCount: z.number().int(),
@@ -128,7 +128,7 @@ const Dashboard = z.object({
 
 const Overview = z.object({
   project: Project,
-  period: z.object({ startDate: date, endDate: date, elapsedPercent: z.number().int(), daysLeft: z.number().int() }),
+  period: z.object({ startDate: date.or(z.literal('')), endDate: date.or(z.literal('')), elapsedPercent: z.number().int(), daysLeft: z.number().int().nullable() }),
   progress: z.number().int().describe('average task progress'),
   counts: z.object({ total: z.number().int(), todo: z.number().int(), progress: z.number().int(), review: z.number().int(), done: z.number().int() }),
   delayedCount: z.number().int(),

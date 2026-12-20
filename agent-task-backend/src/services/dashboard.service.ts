@@ -113,14 +113,14 @@ export class DashboardService {
         return cur ? { userId: m.userId, name: m.user.name, vacationUntil: cur.endDate } : null;
       })
       .filter((x): x is { userId: string; name: string; vacationUntil: string } => !!x);
-    const span = diffDays(project.startDate, project.endDate);
+    const span = project.startDate && project.endDate ? diffDays(project.startDate, project.endDate) : 0; // no period → 0
     const count = (s: string) => tasks.filter((t) => t.status === s).length;
     return {
       period: {
         startDate: project.startDate,
         endDate: project.endDate,
         elapsedPercent: span > 0 ? Math.min(100, Math.max(0, Math.round((diffDays(project.startDate, day) / span) * 100))) : 0,
-        daysLeft: diffDays(day, project.endDate),
+        daysLeft: project.endDate ? diffDays(day, project.endDate) : null,
       },
       progress: tasks.length ? Math.round(tasks.reduce((s, t) => s + t.progress, 0) / tasks.length) : 0,
       counts: { total: tasks.length, todo: count('todo'), progress: count('progress'), review: count('review'), done: count('done') },

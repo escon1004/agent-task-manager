@@ -20,19 +20,24 @@ import { PrismaService } from '../services/prisma.service';
 const ProjectBase = z.object({
   name: z.string().trim().min(1).max(50),
   description: z.string().max(500).default(''),
-  startDate: zDate,
-  endDate: zDate,
+  // '' = no period: a project does not have to have dates
+  startDate: zDate.or(z.literal('')).default(''),
+  endDate: zDate.or(z.literal('')).default(''),
   color: zColor,
   mark: z.string().trim().min(1).max(2).optional(),
 });
 const CreateProject = ProjectBase.extend({
   members: z.array(z.object({ userId: z.string().min(1), role: z.enum(ROLES) })).default([]),
 }).superRefine((v, ctx) => {
-  if (v.startDate > v.endDate) ctx.addIssue({ code: 'custom', path: ['endDate'], message: '종료일이 시작일보다 빨라요' });
+  if (v.startDate && v.endDate && v.startDate > v.endDate) ctx.addIssue({ code: 'custom', path: ['endDate'], message: '종료일이 시작일보다 빨라요' });
   const ids = v.members.map((m) => m.userId);
   if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', path: ['members'], message: '같은 팀원이 두 번 들어 있어요' });
 });
-const PatchProject = ProjectBase.partial().extend({ baseUpdatedAt: z.string().optional() });
+const PatchProject = ProjectBase.partial().extend({
+  startDate: zDate.or(z.literal('')).optional(), // no default here: leaving it out must not clear the date
+  endDate: zDate.or(z.literal('')).optional(),
+  baseUpdatedAt: z.string().optional(),
+});
 const TrendQuery = z.object({ weeks: z.coerce.number().int().min(1).max(12).default(4) });
 const ListQuery = z.object({ q: z.string().trim().max(100).optional(), includeArchived: z.enum(['true', 'false']).optional() });
 const WeekQuery = z.object({ weekStart: zDate.optional() });
@@ -167,7 +172,7 @@ export class ProjectsController {
     if (body.baseUpdatedAt && ts(p.updatedAt)! > body.baseUpdatedAt) throw Errors.conflict();
     const start = body.startDate ?? p.startDate;
     const end = body.endDate ?? p.endDate;
-    if (start > end) throw Errors.validation('종료일이 시작일보다 빨라요', [{ field: 'endDate', reason: 'BEFORE_START' }]);
+    if (start && end && start > end) throw Errors.validation('종료일이 시작일보다 빨라요', [{ field: 'endDate', reason: 'BEFORE_START' }]);
     const name = body.name ?? p.name;
     const description = body.description ?? p.description;
     await this.prisma.project.update({
