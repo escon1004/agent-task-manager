@@ -16,6 +16,7 @@ import { ActivityService, actorLabel } from '../services/activity.service';
 import { DashboardService } from '../services/dashboard.service';
 import { EventsService } from '../services/events.service';
 import { PrismaService } from '../services/prisma.service';
+import { revokeOrphanedProjectAgents } from '../services/agent-lifecycle';
 
 const ProjectBase = z.object({
   name: z.string().trim().min(1).max(50),
@@ -213,7 +214,12 @@ export class ProjectsController {
   async remove(@CurrentUser() u: AuthUser, @Param('projectId') projectId: string) {
     const ctx = await this.access.require(u, projectId, 'project.archive');
     if (!ctx.project.archivedAt) throw Errors.validation('보관된 프로젝트만 삭제할 수 있어요', [{ field: 'archivedAt', reason: 'NOT_ARCHIVED' }]);
+    const projectAgents = await this.prisma.projectMember.findMany({
+      where: { projectId, user: { kind: 'agent', ownerId: null } },
+      select: { userId: true },
+    });
     await this.prisma.project.delete({ where: { id: projectId } });
+    await revokeOrphanedProjectAgents(this.prisma, projectAgents.map((member) => member.userId));
   }
 
   @Get(':projectId/dashboard')
