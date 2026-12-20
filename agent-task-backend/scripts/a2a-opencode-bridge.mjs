@@ -1,4 +1,4 @@
-// Wakes OpenCode (a new session per wake unless OPENCODE_SESSION is set) when an A2A message arrives for an agent (docs/A2A_DESIGN.md "깨우기").
+// Wakes OpenCode (one continued session per agent) when an A2A message arrives for an agent (docs/A2A_DESIGN.md "깨우기").
 // Listens to the project SSE stream with the agent's key; on channel.message addressed to the agent it runs
 //   opencode run -s <session> -m <model> --auto "<check your inbox>"
 // in OPENCODE_DIR (whose opencode.json points at agent-task-mcp /mcp/a2a). One run at a time; messages that arrive
@@ -8,7 +8,7 @@
 //   node scripts/a2a-opencode-bridge.mjs mistral [logfile.jsonl]
 // Without OPENCODE_AUTO=1 OpenCode asks for tool permissions as usual (approve them in the OpenCode app).
 import { spawn } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,7 +18,12 @@ const keys = JSON.parse(readFileSync(process.env.A2A_KEYS ?? resolve(root, '.dat
 const me = keys.agents[handle];
 if (!me) throw new Error(`no agent ${handle} in a2a-keys.json`);
 const bin = process.env.OPENCODE_BIN ?? 'opencode';
-const session = process.env.OPENCODE_SESSION;
+// One OpenCode session per agent, continued on every wake (its id is kept in .data/bridge-<handle>.session).
+// OPENCODE_SESSION pins a session; BRIDGE_FRESH=1 goes back to a new session per wake.
+// `opencode run` cannot issue /compact (it is sent as plain text), so a long session relies on OpenCode's own auto-compaction.
+const sessionFile = resolve(root, '.data', `bridge-${handle}.session`);
+const fresh = process.env.BRIDGE_FRESH === '1';
+let session = process.env.OPENCODE_SESSION ?? (!fresh && existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() || undefined : undefined);
 const model = process.env.OPENCODE_MODEL ?? 'dgx/Mistral-5-Nano';
 const dir = process.env.OPENCODE_DIR ?? process.cwd();
 const PROMPT =
@@ -47,9 +52,7 @@ async function wake(reason) {
     do {
       pending = false;
       log('wake', { reason, session });
-      // default: a fresh OpenCode session per wake, so a small local model never re-reads a long history.
-      // Everything the agent needs is in Agent Task Manager (check_inbox, get_task with its thread).
-      const args = ['run', ...(session ? ['-s', session] : ['--title', `Agent Task Manager A2A: ${reason}`.slice(0, 80)]), '-m', model, '--format', 'json', ...(process.env.OPENCODE_AUTO === '1' ? ['--auto'] : []), PROMPT];
+      const args = ['run', ...(session ? ['-s', session] : ['--title', fresh ? `Agent Task Manager A2A: ${reason}`.slice(0, 80) : `Agent Task Manager A2A (${handle})`]), '-m', model, '--format', 'json', ...(process.env.OPENCODE_AUTO === '1' ? ['--auto'] : []), PROMPT];
       const out = await new Promise((res) => {
         const p = spawn(bin, args, { cwd: dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); // stdin closed: opencode run reads it otherwise
         let buf = '';
@@ -62,6 +65,11 @@ async function wake(reason) {
       for (const l of out.buf.split(/\r?\n/)) {
         try {
           const e = JSON.parse(l);
+          if (!fresh && !session && e.sessionID) {
+            session = e.sessionID; // first wake made the session: every later wake continues it
+            writeFileSync(sessionFile, session);
+            log('session', { session });
+          }
           if (e.type === 'tool_use') tools.push(...(e.part?.state?.metadata?.metadata?.toolCalls?.map((x) => x.tool) ?? [e.part?.tool]));
           if (e.type === 'text') text = e.part?.text ?? text;
         } catch {}

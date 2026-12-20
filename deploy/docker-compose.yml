@@ -62,6 +62,7 @@ services:
     command: ["node", "--import", "tsx", "src/index.ts"]
     environment:
       PORT: "4200"
+      PUBLIC_URL: https://task.bluestar.games
       BACKEND_URL: http://agent-task-backend:4000/api/v1
       DEMO_TODAY: "2026-12-06"
       MOCK_BACKEND: "0"

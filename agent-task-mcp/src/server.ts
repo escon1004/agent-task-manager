@@ -19,10 +19,18 @@ const DIRECT_INSTRUCTIONS =
   '제안의 summary·changes·warnings를 사용자에게 보여 주고, 사용자가 동의하면 apply_proposal(proposalId)로 반영하세요. 제안은 15분 뒤 만료되고 한 번만 적용됩니다. ' +
   '새로 만든 프로젝트에 Task를 넣으려면 apply 결과의 created[].id를 projectId로 쓰세요.';
 
+const PUBLIC_URL = (process.env.PUBLIC_URL ?? '').replace(/\/+$/, '');
+
 /** One server per HTTP request (stateless): the request's user token is bound into every tool call. */
 export function createServer(req: RequestContext): McpServer {
   const server = new McpServer(
-    { name: 'agent-task-mcp', version: '0.1.0' },
+    {
+      // what a client shows for this server: its own name and icon, not the host's
+      name: 'agent-task',
+      title: 'Agent Task Manager',
+      version: '0.1.0',
+      ...(PUBLIC_URL ? { websiteUrl: PUBLIC_URL, icons: [{ src: `${PUBLIC_URL}/icon-192.png`, mimeType: 'image/png', sizes: ['192x192'] }, { src: `${PUBLIC_URL}/icon-512.png`, mimeType: 'image/png', sizes: ['512x512'] }] } : {}),
+    },
     {
       instructions: req.a2a ? A2A_INSTRUCTIONS : req.direct ? DIRECT_INSTRUCTIONS : AGENT_INSTRUCTIONS,
     },
