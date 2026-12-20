@@ -23,6 +23,8 @@ interface AppState {
   createProject: (input: NewProjectInput) => Promise<Project>;
   updateProject: (id: string, patch: { name?: string; description?: string; start?: string; end?: string; color?: string }) => Promise<Project>;
   deleteProject: (id: string) => Promise<void>;
+  /** reloads the current project's members (and, when someone new shows up, the people list) */
+  refreshMembers: () => void;
   toggleChecklist: (taskId: string, itemId: string) => void;
   addChecklistItem: (taskId: string, text: string) => void;
   moveTask: (taskId: string, status: TaskStatus) => void;
@@ -90,7 +92,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (pid: string) =>
       api
         .listMembers(pid)
-        .then((fresh) => setAllMembers((ms) => [...ms.filter((m) => m.projectId !== pid), ...fresh]))
+        .then((fresh) => {
+          setAllMembers((ms) => [...ms.filter((m) => m.projectId !== pid), ...fresh]);
+          // someone new (a just-registered agent, an accepted invite): the people list is stale too
+          setUsers((us) => {
+            if (fresh.every((m) => !m.userId || us.some((u) => u.id === m.userId))) return us;
+            api.listUsers().then(setUsers).catch(() => undefined);
+            return us;
+          });
+        })
         .catch(() => undefined),
     [],
   );
@@ -237,12 +247,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createProject,
       updateProject,
       deleteProject,
+      refreshMembers: () => void refreshProjectMembers(projectId),
       toggleChecklist,
       addChecklistItem,
       moveTask,
       changeRole,
     }),
-    [ready, authed, me, users, projects, projectId, allMembers, tasks, tasksProjectId, userById, myRoleIn, login, logout, switchProject, createProject, updateProject, deleteProject, toggleChecklist, addChecklistItem, moveTask, changeRole],
+    [ready, authed, me, users, projects, projectId, allMembers, tasks, tasksProjectId, userById, myRoleIn, login, logout, switchProject, createProject, updateProject, deleteProject, refreshProjectMembers, toggleChecklist, addChecklistItem, moveTask, changeRole],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

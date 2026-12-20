@@ -34,7 +34,7 @@ const inline = { border: '1px solid var(--border)', borderRadius: 6, padding: '5
  *  - a personal agent belongs to a user and can join any project that user is a member of.
  */
 export function AgentsPage() {
-  const { project, me } = useApp();
+  const { project, me, refreshMembers } = useApp();
   const pid = project?.id;
   const [agents, setAgents] = useState<AgentRow[]>([]);
   const [mine, setMine] = useState<MyAgent[]>([]);
@@ -69,6 +69,7 @@ export function AgentsPage() {
     try {
       await fn();
       load();
+      refreshMembers(); // agents are members: the team screens must see the change too
       return true;
     } catch (err) {
       setError((err as Error).message || '처리하지 못했어요');
