@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { Button, Icon, TextField } from '../components/ui';
 import { useBreakpoint } from '../hooks/useBreakpoint';
 import { useApp } from '../store/AppContext';
+import { blueStarLoginUrl } from './BlueStarCallbackPage';
 import './login.css';
 
 function LoginForm({ mobile }: { mobile?: boolean }) {
@@ -67,8 +68,8 @@ function LoginForm({ mobile }: { mobile?: boolean }) {
       <div className="divider">
         <span>또는</span>
       </div>
-      <Button variant="secondary" className="login-sso" icon={mobile ? undefined : 'search'}>
-        SSO로 로그인
+      <Button variant="secondary" type="button" className="login-sso" onClick={() => window.location.assign(blueStarLoginUrl())}>
+        BlueStar 계정으로 로그인
       </Button>
       <p className="login-foot">
         계정이 없나요? <button type="button" className="link-btn">관리자에게 초대 요청</button>

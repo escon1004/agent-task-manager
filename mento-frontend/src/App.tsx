@@ -5,6 +5,7 @@ import { NewProjectModal } from './components/project/NewProjectModal';
 import { DashboardPage } from './pages/DashboardPage';
 import { GanttPage } from './pages/GanttPage';
 import { KanbanPage } from './pages/KanbanPage';
+import { BlueStarCallbackPage } from './pages/BlueStarCallbackPage';
 import { LoginPage } from './pages/LoginPage';
 import { MembersPage } from './pages/MembersPage';
 import { AgentPage, MyTasksPage } from './pages/MiscPages';
@@ -24,6 +25,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/auth/callback" element={<BlueStarCallbackPage />} />
       <Route
         element={
           <RequireAuth>
