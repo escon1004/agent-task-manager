@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Logger, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Logger, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { JwtService } from '@nestjs/jwt';
 import { hash, verify } from '@node-rs/argon2';
@@ -13,13 +13,20 @@ import { Doc, zp } from '../common/zod';
 import { toUserBrief } from '../domain/serializers';
 import { S } from '../domain/schemas';
 import { ActivityService } from '../services/activity.service';
+import { BlueStarService } from '../services/bluestar.service';
 import { EventsService } from '../services/events.service';
 import { NotificationsService } from '../services/notifications.service';
 import { PrismaService } from '../services/prisma.service';
 
 const COOKIE = 'mento_rt';
 const COOKIE_PATH = '/api/v1/auth';
+const BS_TXN = 'bs_txn';
+const BS_TXN_PATH = '/api/v1/auth/bluestar';
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+const safeNext = (value: unknown) =>
+  typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : '/';
+
+type BlueStarTxn = { state: string; verifier: string; next: string };
 
 const LoginBody = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email('이메일 형식이 아니에요')),
@@ -49,6 +56,7 @@ export class AuthController {
     private readonly activity: ActivityService,
     private readonly events: EventsService,
     private readonly notifications: NotificationsService,
+    private readonly bluestar: BlueStarService,
   ) {}
 
   private accessToken(userId: string) {
@@ -88,6 +96,84 @@ export class AuthController {
     this.failures.reset(key);
     await this.issueRefresh(res, user.id, body.remember);
     return { accessToken: await this.accessToken(user.id), expiresIn: config.accessTtl, user: toUserBrief(user) };
+  }
+
+  @Public()
+  @Get('bluestar')
+  @Doc({ summary: 'BlueStar 로그인 시작' })
+  bluestarStart(@Query('next') next: unknown, @Res() res: Response) {
+    if (!config.bluestarLogin) throw new AppError(404, 'NOT_FOUND', 'BlueStar 로그인이 꺼져 있습니다');
+
+    const verifier = randomBytes(32).toString('base64url');
+    const state = randomBytes(16).toString('base64url');
+    const returnTo = safeNext(next);
+    res.cookie(BS_TXN, JSON.stringify({ state, verifier, next: returnTo }), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: config.cookieSecure,
+      maxAge: 10 * 60 * 1000,
+      path: BS_TXN_PATH,
+    });
+    const q = new URLSearchParams({
+      client: config.authClientId,
+      return: this.bluestar.returnUrl(),
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+      state,
+      lang: 'ko',
+    });
+    res.redirect(`${config.authOrigin}/login?${q.toString()}`);
+  }
+
+  @Public()
+  @Post('bluestar/finish')
+  @HttpCode(200)
+  @Doc({ summary: 'BlueStar 로그인 완료' })
+  async bluestarFinish(
+    @Body() body: { code?: unknown; state?: unknown } | null,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    if (!config.bluestarLogin) throw new AppError(404, 'NOT_FOUND', 'BlueStar 로그인이 꺼져 있습니다');
+
+    let txn: BlueStarTxn | null = null;
+    try {
+      const parsed = JSON.parse(req.cookies?.[BS_TXN] ?? 'null');
+      if (parsed && typeof parsed === 'object') txn = parsed as BlueStarTxn;
+    } catch {
+      // An invalid transaction cookie is handled as an invalid login request below.
+    }
+    res.clearCookie(BS_TXN, { path: BS_TXN_PATH });
+
+    const code = body?.code;
+    const state = body?.state;
+    if (
+      !txn ||
+      typeof txn.state !== 'string' ||
+      !txn.state ||
+      txn.state !== state ||
+      typeof code !== 'string' ||
+      !code ||
+      typeof txn.verifier !== 'string' ||
+      !txn.verifier
+    ) {
+      throw Errors.validation('로그인 요청이 만료됐거나 맞지 않습니다. 다시 로그인하세요');
+    }
+
+    const session = await this.bluestar.exchange(code, txn.verifier).catch(() => null);
+    if (!session) throw Errors.validation('BlueStar 로그인 코드를 확인하지 못했습니다. 다시 로그인하세요');
+    const claims = await this.bluestar.verifyToken(session.accessToken).catch(() => null);
+    if (!claims) throw new AppError(401, 'UNAUTHENTICATED', 'BlueStar 로그인 토큰을 확인하지 못했습니다');
+    const user = await this.bluestar.userFor(claims.sub, session.profile);
+    if (!user) throw Errors.forbidden('bluestar.login', 'BlueStar 계정으로 로그인할 수 없는 사용자입니다');
+
+    await this.issueRefresh(res, user.id, true);
+    return {
+      accessToken: await this.accessToken(user.id),
+      expiresIn: config.accessTtl,
+      user: toUserBrief(user),
+      next: safeNext(txn.next),
+    };
   }
 
   @Public()
