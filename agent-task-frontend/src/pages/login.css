@@ -4,7 +4,7 @@
   background: linear-gradient(160deg, #1f2937 0%, #312e81 70%, #3730a3 100%);
 }
 .login-logo { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 700; }
-.login-logo .logo-mark { width: 32px; height: 32px; border-radius: 8px; background: var(--primary); }
+.login-logo .logo-mark { width: 32px; height: 32px; border-radius: 8px; background: var(--primary) url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23fff'%20stroke-width='2.4'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M7%2012l3.5%203.5L17%208.5'/%3E%3C/svg%3E") center / 70% no-repeat; }
 .hero-copy { margin-top: auto; }
 .hero-copy h2 { font-size: 40px; line-height: 1.35; font-weight: 700; letter-spacing: -0.5px; }
 .hero-copy p { margin-top: 20px; font-size: 16px; color: #c7d2fe; }
@@ -44,7 +44,7 @@
 /* mobile */
 .m-login { min-height: 100dvh; padding: 56px 24px 32px; background: var(--surface); display: flex; flex-direction: column; }
 .m-login-brand { display: flex; flex-direction: column; align-items: center; margin-bottom: 40px; }
-.m-login-mark { width: 48px; height: 48px; border-radius: 12px; background: var(--primary); margin-bottom: 18px; }
+.m-login-mark { width: 48px; height: 48px; border-radius: 12px; background: var(--primary) url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='%23fff'%20stroke-width='2.4'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M7%2012l3.5%203.5L17%208.5'/%3E%3C/svg%3E") center / 70% no-repeat; margin-bottom: 18px; }
 .m-login-brand h1 { font-size: 22px; font-weight: 700; color: var(--text-strong); }
 .m-login-brand p { margin-top: 6px; font-size: 13px; color: var(--muted); }
 .m-login .login-form { max-width: none; gap: 14px; }

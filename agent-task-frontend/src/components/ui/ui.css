@@ -26,7 +26,8 @@
 .btn-dark-icon:hover { background: #6b7280; }
 
 /* Avatar */
-.avatar { position: relative; display: inline-block; border-radius: 50%; flex: none; }
+.avatar { position: relative; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; flex: none; }
+.avatar-initial { color: #fff; font-weight: 700; line-height: 1; user-select: none; }
 .avatar-pending { border: 1.5px dashed var(--border-strong); background: transparent; }
 .avatar-dot { position: absolute; right: -1px; bottom: -1px; width: 30%; height: 30%; min-width: 7px; min-height: 7px; border-radius: 50%; border: 2px solid var(--surface); }
 .avatar-dot.online { background: var(--online); }

@@ -45,6 +45,11 @@ export function Avatar({
       title={title ?? user?.name}
       aria-label={title ?? user?.name}
     >
+      {!pending && user?.name && px >= 18 && (
+        <span className="avatar-initial" style={{ fontSize: Math.max(9, Math.round(px * 0.42)) }}>
+          {[...user.name.trim()][0]?.toUpperCase()}
+        </span>
+      )}
       {status && <span className={`avatar-dot ${status}`} />}
     </span>
   );
