@@ -427,6 +427,7 @@ export class ModelDelegate {
     for (const [k, v] of Object.entries(data)) {
       const f = this.m.byName.get(k);
       if (f?.kind === 'object') {
+        if (v === undefined) continue; // like Prisma: an undefined relation is left alone
         if (v?.connect && f.relationFromFields?.length) f.relationFromFields.forEach((ff, i) => (scalars[ff] = v.connect[f.relationToFields![i]]));
         else if (v?.disconnect && f.relationFromFields?.length) f.relationFromFields.forEach((ff) => (scalars[ff] = null));
         else nested.push([f, v]);
