@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import type Redis from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { fromHash, model, models, type ModelMeta, type Row } from '../store/meta';
 import { loadIntoRedis } from '../store/load';
@@ -63,6 +64,7 @@ export class MentoSync {
   private stopped = false;
   private token = randomUUID();
   lastError: string | null = null;
+  private blocking: Redis | null = null;
 
   constructor(
     private store: RedisStore,
@@ -176,7 +178,9 @@ export class MentoSync {
     // after a restart lastId is 0-0: scan from the start (entries <= cursor are skipped)
     take(await this.redis.xrange(K.wal, `(${this.lastId}`, '+', 'COUNT', BATCH));
     if (!out.length && blockMs > 0) {
-      const res = await this.redis.xread('COUNT', BATCH, 'BLOCK', blockMs, 'STREAMS', K.wal, this.lastId);
+      // a blocking read holds its connection: it must not be the one the service uses for its own commands
+      this.blocking ??= this.redis.duplicate();
+      const res = await this.blocking.xread('COUNT', BATCH, 'BLOCK', blockMs, 'STREAMS', K.wal, this.lastId);
       if (res) take(res[0][1] as [string, string[]][]);
     }
     if (out.length) {
@@ -223,5 +227,6 @@ export class MentoSync {
     const until = Date.now() + timeoutMs;
     while (Date.now() < until && (await this.step(0)) > 0);
     if ((await this.redis.get(LEASE)) === this.token) await this.redis.del(LEASE);
+    this.blocking?.disconnect();
   }
 }
