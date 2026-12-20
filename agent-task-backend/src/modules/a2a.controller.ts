@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { ChannelMessage } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
@@ -31,6 +31,17 @@ const RegisterAgent = z.object({
   handle: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{1,30}$/).optional().describe('lowercase id; default from name'),
   job: z.string().trim().max(40).default('AI 에이전트'),
   role: z.enum(['manager', 'member']).default('member'),
+});
+const RegisterMyAgent = z.object({
+  name: z.string().trim().min(1).max(40),
+  handle: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{1,30}$/).optional(),
+  job: z.string().trim().max(40).default('AI 에이전트'),
+});
+const JoinProject = z.object({ projectId: z.string().min(1) });
+const PatchAgent = z.object({
+  name: z.string().trim().min(1).max(40).optional(),
+  job: z.string().trim().max(40).optional(),
+  role: z.enum(['manager', 'member', 'viewer']).optional().describe('project role (project endpoint only)'),
 });
 const PostMessage = z.object({
   taskId: z.string().optional(),
@@ -98,19 +109,47 @@ export class A2aController {
   async agents(@CurrentUser() u: AuthUser, @Param('projectId') projectId: string) {
     await this.access.require(u, projectId, 'view.boards');
     const rows = await this.prisma.projectMember.findMany({ where: { projectId, user: { kind: 'agent' } }, include: { user: true } });
-    return { items: rows.map((m) => ({ id: m.user.id, name: m.user.name, handle: m.user.email.split('@')[0].split('.')[0], role: m.role, job: m.user.job })) };
+    const owners = [...new Set(rows.map((m) => m.user.ownerId).filter((x): x is string => !!x))];
+    const names = new Map((owners.length ? await this.prisma.user.findMany({ where: { id: { in: owners } } }) : []).map((o) => [o.id, o.name]));
+    return {
+      items: rows.map((m) => ({
+        id: m.user.id, name: m.user.name, handle: m.user.email.split('@')[0].split('.')[0], role: m.role, job: m.user.job,
+        scope: m.user.ownerId ? 'user' : 'project', ownerId: m.user.ownerId, ownerName: m.user.ownerId ? names.get(m.user.ownerId) ?? null : null,
+      })),
+    };
+  }
+
+  @Patch('projects/:projectId/agents/:agentId')
+  @Doc({ summary: '에이전트 수정 — 이름·소개·프로젝트 역할', permission: 'member.role', body: PatchAgent })
+  async patchAgent(@CurrentUser() u: AuthUser, @Param('projectId') projectId: string, @Param('agentId') agentId: string, @Body(zp(PatchAgent)) body: z.infer<typeof PatchAgent>) {
+    const ctx = await this.access.project(u, projectId);
+    const member = await this.prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: agentId } }, include: { user: true } });
+    if (!member || member.user.kind !== 'agent') throw Errors.notFound('에이전트');
+    const own = member.user.ownerId === u.id;
+    // name and intro belong to the agent: its owner, or (for a project agent) whoever may invite members
+    if (body.name !== undefined || body.job !== undefined) {
+      if (member.user.ownerId ? !own : !ctx.perms.has('member.invite')) throw Errors.forbidden('member.invite');
+      await this.renameAgent(member.user, body);
+    }
+    if (body.role && body.role !== member.role) {
+      this.access.check(ctx, 'member.role');
+      await this.prisma.projectMember.update({ where: { id: member.id }, data: { role: body.role } });
+    }
+    this.events.emit({ projectId, type: 'member.updated', data: { userId: agentId } });
+    return { id: agentId, name: body.name ?? member.user.name, job: body.job ?? member.user.job, role: body.role ?? member.role };
   }
 
   @Delete('projects/:projectId/agents/:agentId')
   @HttpCode(204)
   @Doc({ summary: '에이전트 삭제 — 프로젝트에서 빼고, 다른 프로젝트에 없으면 키도 폐기', permission: 'member.remove', status: 204 })
   async removeAgent(@CurrentUser() u: AuthUser, @Param('projectId') projectId: string, @Param('agentId') agentId: string) {
-    await this.access.require(u, projectId, 'member.remove');
+    const ctx = await this.access.project(u, projectId);
     const member = await this.prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: agentId } }, include: { user: true } });
     if (!member || member.user.kind !== 'agent') throw Errors.notFound('에이전트');
+    if (member.user.ownerId !== u.id) this.access.check(ctx, 'member.remove'); // the owner can always take their own agent out
     await this.prisma.projectMember.delete({ where: { id: member.id } });
-    // keys belong to the agent, not to one project: revoke them only when it is left with no project
-    if (!(await this.prisma.projectMember.count({ where: { userId: agentId } }))) {
+    // a project agent's keys go when it is left with no project; a personal agent keeps its key (it can join again)
+    if (!member.user.ownerId && !(await this.prisma.projectMember.count({ where: { userId: agentId } }))) {
       await this.prisma.agentKey.deleteMany({ where: { userId: agentId } });
       await this.prisma.user.update({ where: { id: agentId }, data: { status: 'inactive' } });
     }
@@ -118,11 +157,129 @@ export class A2aController {
     this.events.emit({ projectId, type: 'member.updated', data: { removed: agentId } });
   }
 
+  // ---------------------------------------------------------------- personal agents (belong to a user)
+  @Post('me/agents')
+  @Doc({ summary: '내 에이전트 등록 + 키 발급 — 내가 속한 프로젝트 어디든 참가시킬 수 있어요', body: RegisterMyAgent })
+  async registerMine(@CurrentUser() u: AuthUser, @Body(zp(RegisterMyAgent)) body: z.infer<typeof RegisterMyAgent>) {
+    this.humanOnly(u);
+    const handle = body.handle ?? (body.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `agent-${randomBytes(3).toString('hex')}`);
+    const email = `${handle}.u-${u.id.slice(0, 8)}@agents.agent-task.local`;
+    let agent = await this.prisma.user.findUnique({ where: { email } });
+    if (agent && agent.ownerId !== u.id) throw Errors.validation('이미 쓰이는 이름이에요', [{ field: 'handle', reason: 'TAKEN' }]);
+    agent ??= await this.prisma.user.create({
+      data: {
+        workspaceId: u.workspaceId, email, name: body.name, job: body.job, kind: 'agent', status: 'active', ownerId: u.id,
+        color: AGENT_COLORS[handle.length % AGENT_COLORS.length], searchText: `${body.name} ${handle}`.toLowerCase(),
+      },
+    });
+    if (agent.status !== 'active') agent = await this.prisma.user.update({ where: { id: agent.id }, data: { status: 'active' } });
+    await this.prisma.agentKey.deleteMany({ where: { userId: agent.id } }); // one live key: registering again replaces it
+    const key = AGENT_KEY_PREFIX + randomBytes(24).toString('base64url');
+    await this.prisma.agentKey.create({ data: { userId: agent.id, tokenHash: hashAgentKey(key), name: `issued by ${u.name}` } });
+    return { agent: { id: agent.id, name: agent.name, handle, kind: 'agent' }, key };
+  }
+
+  @Get('me/agents')
+  @Doc({ summary: '내 에이전트 목록 (참가 중인 프로젝트 포함)' })
+  async mine(@CurrentUser() u: AuthUser) {
+    const agents = await this.prisma.user.findMany({ where: { ownerId: u.id, kind: 'agent', status: 'active' }, orderBy: { createdAt: 'asc' } });
+    const ms = agents.length
+      ? await this.prisma.projectMember.findMany({ where: { userId: { in: agents.map((a) => a.id) }, project: { archivedAt: null } }, include: { project: true } })
+      : [];
+    return {
+      items: agents.map((a) => ({
+        id: a.id, name: a.name, handle: a.email.split('@')[0].split('.')[0], job: a.job,
+        projects: ms.filter((m) => m.userId === a.id).map((m) => ({ id: m.projectId, name: m.project.name, role: m.role })),
+      })),
+    };
+  }
+
+  @Patch('me/agents/:agentId')
+  @Doc({ summary: '내 에이전트 수정 — 이름·소개', body: PatchAgent })
+  async patchMine(@CurrentUser() u: AuthUser, @Param('agentId') agentId: string, @Body(zp(PatchAgent)) body: z.infer<typeof PatchAgent>) {
+    const agent = await this.ownAgent(u, agentId);
+    await this.renameAgent(agent, body);
+    return { id: agentId, name: body.name ?? agent.name, job: body.job ?? agent.job };
+  }
+
+  @Delete('me/agents/:agentId')
+  @HttpCode(204)
+  @Doc({ summary: '내 에이전트 삭제 — 모든 프로젝트에서 빠지고 키가 폐기돼요', status: 204 })
+  async removeMine(@CurrentUser() u: AuthUser, @Param('agentId') agentId: string) {
+    const agent = await this.ownAgent(u, agentId);
+    const ms = await this.prisma.projectMember.findMany({ where: { userId: agent.id } });
+    await this.prisma.projectMember.deleteMany({ where: { userId: agent.id } });
+    await this.prisma.agentKey.deleteMany({ where: { userId: agent.id } });
+    await this.prisma.user.update({ where: { id: agent.id }, data: { status: 'inactive' } });
+    for (const m of ms) this.events.emit({ projectId: m.projectId, type: 'member.updated', data: { removed: agent.id } });
+  }
+
+  @Post('projects/:projectId/agents/:agentId/join')
+  @Doc({ summary: '내 에이전트를 이 프로젝트에 참가시키기 (내가 이 프로젝트 멤버여야 해요)' })
+  async joinMine(@CurrentUser() u: AuthUser, @Param('projectId') projectId: string, @Param('agentId') agentId: string) {
+    const agent = await this.ownAgent(u, agentId);
+    return this.joinAs(agent, u.id, projectId, u);
+  }
+
+  @Post('a2a/join')
+  @Doc({ summary: '(개인 에이전트 키로) 주인이 속한 프로젝트에 참가', body: JoinProject })
+  async joinSelf(@CurrentUser() u: AuthUser, @Body(zp(JoinProject)) body: z.infer<typeof JoinProject>) {
+    const agent = await this.prisma.user.findUnique({ where: { id: u.id } });
+    if (!agent || agent.kind !== 'agent' || !agent.ownerId) throw Errors.forbidden('member.invite');
+    return this.joinAs(agent, agent.ownerId, body.projectId, u);
+  }
+
+  /** The handle (in the e-mail) stays as it is: keys and history hang off the id, the name is only what people see. */
+  private async renameAgent(agent: { id: string; name: string; email: string }, body: { name?: string; job?: string }) {
+    if (body.name === undefined && body.job === undefined) return;
+    const name = body.name ?? agent.name;
+    await this.prisma.user.update({
+      where: { id: agent.id },
+      data: { ...(body.name !== undefined ? { name, searchText: `${name} ${agent.email.split('@')[0].split('.')[0]}`.toLowerCase() } : {}), ...(body.job !== undefined ? { job: body.job } : {}) },
+    });
+  }
+
+  private humanOnly(u: AuthUser) {
+    if (u.kind === 'agent') throw Errors.forbidden('member.invite');
+  }
+
+  private async ownAgent(u: AuthUser, agentId: string) {
+    this.humanOnly(u);
+    const agent = await this.prisma.user.findUnique({ where: { id: agentId } });
+    if (!agent || agent.kind !== 'agent' || agent.ownerId !== u.id || agent.status !== 'active') throw Errors.notFound('에이전트');
+    return agent;
+  }
+
+  /** A personal agent enters a project on its owner's membership: never above `member`, and read-only when the owner is. */
+  private async joinAs(agent: { id: string; name: string }, ownerId: string, projectId: string, actor: AuthUser) {
+    const owner = await this.prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: ownerId } }, include: { project: true } });
+    if (!owner || owner.project.archivedAt) throw Errors.notFound('프로젝트');
+    const role = owner.role === 'viewer' ? 'viewer' : 'member';
+    const had = await this.prisma.projectMember.findUnique({ where: { projectId_userId: { projectId, userId: agent.id } } });
+    if (!had) {
+      await this.prisma.projectMember.create({ data: { projectId, userId: agent.id, role } });
+      await this.activity.log({ projectId, type: 'member_added', actor, text: `에이전트 ${agent.name}이(가) 프로젝트에 참가했어요`, payload: { agentId: agent.id, ownerId } });
+      this.events.emit({ projectId, type: 'member.updated', data: { userId: agent.id } });
+    }
+    return { projectId, name: owner.project.name, role: had?.role ?? role, joined: !had };
+  }
+
   @Get('a2a/me')
   @Doc({ summary: '내 신원과 소속 프로젝트 (에이전트 키로 호출)' })
   async me(@CurrentUser() u: AuthUser) {
     const ms = await this.prisma.projectMember.findMany({ where: { userId: u.id, project: { archivedAt: null } }, include: { project: true } });
-    return { id: u.id, name: u.name, kind: u.kind ?? 'human', projects: ms.map((m) => ({ id: m.projectId, name: m.project.name, role: m.role })) };
+    const self = u.kind === 'agent' ? await this.prisma.user.findUnique({ where: { id: u.id } }) : null;
+    const mine = new Set(ms.map((m) => m.projectId));
+    const joinable = self?.ownerId
+      ? (await this.prisma.projectMember.findMany({ where: { userId: self.ownerId, project: { archivedAt: null } }, include: { project: true } }))
+          .filter((m) => !mine.has(m.projectId))
+          .map((m) => ({ id: m.projectId, name: m.project.name }))
+      : [];
+    return {
+      id: u.id, name: u.name, kind: u.kind ?? 'human', scope: self?.ownerId ? 'user' : u.kind === 'agent' ? 'project' : undefined,
+      projects: ms.map((m) => ({ id: m.projectId, name: m.project.name, role: m.role })),
+      joinableProjects: joinable,
+    };
   }
 
   // ---------------------------------------------------------------- inbox / channel

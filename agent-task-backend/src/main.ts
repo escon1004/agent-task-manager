@@ -17,7 +17,7 @@ async function bootstrap() {
   app.useLogger(app.get(Logger));
   app.setGlobalPrefix('api/v1');
   // agents' public MCP endpoint (outside the /api/v1 prefix); registered before body parsing so the body streams through
-  if (process.env.MCP_RELAY_URL) app.use('/mcp/a2a', mcpRelay(process.env.MCP_RELAY_URL));
+  if (process.env.MCP_RELAY_URL) app.use('/mcp', mcpRelay(process.env.MCP_RELAY_URL)); // public address is /mcp (/mcp/a2a still works: same prefix)
   app.use(cookieParser());
   app.enableCors({ origin: config.corsOrigins, credentials: true, exposedHeaders: ['x-request-id', 'Retry-After'] });
   app.enableShutdownHooks();

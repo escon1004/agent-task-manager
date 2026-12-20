@@ -47,6 +47,8 @@ model User {
   bluestarId    String?  @unique
   /// human | agent (agents have no password and authenticate with an AgentKey)
   kind          String   @default("human")
+  /// set on a personal agent: the person it belongs to. It may join any project its owner is a member of.
+  ownerId       String?
   /// active | invited | disabled
   status        String   @default("active")
   searchText    String   @default("")
@@ -61,6 +63,7 @@ model User {
   agentKeys     AgentKey[]
 
   @@index([workspaceId])
+  @@index([ownerId])
 }
 
 model RefreshToken {

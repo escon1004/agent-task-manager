@@ -32,7 +32,10 @@
 .donut-label strong { font-size: 24px; font-weight: 700; color: var(--text-strong); }
 .donut-label span { font-size: 11px; color: var(--muted); }
 .project-panel .legend { justify-content: space-between; }
-.table-panel { padding: 0; overflow: hidden; }
+/* not overflow: hidden — the role menu in a row has to be able to hang out of the card */
+.table-panel { padding: 0; }
+.table-panel thead tr:first-child th:first-child { border-top-left-radius: inherit; }
+.table-panel thead tr:first-child th:last-child { border-top-right-radius: inherit; }
 .table-panel .panel-head { padding: 20px 20px 0; }
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .data-table th { height: 32px; padding: 0 20px; background: #fafafb; text-align: left; font-size: 12px; font-weight: 500; color: var(--text); }
