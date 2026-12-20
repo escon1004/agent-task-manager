@@ -150,10 +150,19 @@ function MobileDrawer({ onClose }: { onClose: () => void }) {
             <div className="muted">{me?.email}</div>
           </div>
         </div>
-        {[WORK[3], TEAM[1], SETTINGS].map((i) => (
-          <MenuItem key={i.to} item={i} myTaskCount={count} onClick={onClose} />
-        ))}
-        <span style={{ flex: 1 }} />
+        {/* the same menu as the desktop sidebar, so nothing is reachable on only one of them */}
+        <div className="m-drawer-menu">
+          <div className="menu-section">WORK</div>
+          {WORK.map((i) => (
+            <MenuItem key={i.to} item={i} myTaskCount={count} onClick={onClose} />
+          ))}
+          <div className="menu-section">TEAM</div>
+          {TEAM.map((i) => (
+            <MenuItem key={i.to} item={i} onClick={onClose} />
+          ))}
+          <div className="menu-section" />
+          <MenuItem item={SETTINGS} onClick={onClose} />
+        </div>
         <button
           type="button"
           className="menu-item"
