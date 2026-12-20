@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Role } from '../../api/types';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
@@ -9,27 +9,53 @@ import './modal.css';
 
 const COLORS = ['#6366F1', '#0EA5E9', '#10B981', '#F59E0B', '#EC4899', '#8B5CF6'];
 
+const toLocalDate = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const getDefaultDates = () => {
+  const today = new Date();
+  const end = new Date(today);
+  end.setDate(end.getDate() + 90);
+  return { start: toLocalDate(today), end: toLocalDate(end) };
+};
+
 export function NewProjectModal() {
   const navigate = useNavigate();
   const bp = useBreakpoint();
   const { me, users, createProject } = useApp();
+  const [initialDates] = useState(getDefaultDates);
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
-  const [start, setStart] = useState('2026-12-14');
-  const [end, setEnd] = useState('2027-02-26');
+  const [start, setStart] = useState(initialDates.start);
+  const [end, setEnd] = useState(initialDates.end);
   const [color, setColor] = useState(COLORS[1]);
   const [q, setQ] = useState('');
-  const [team, setTeam] = useState<{ userId: string; role: Role }[]>(() => [
-    { userId: 'u1', role: 'admin' },
-    { userId: 'u2', role: 'manager' },
-    { userId: 'u3', role: 'member' },
-  ]);
+  const [team, setTeam] = useState<{ userId: string; role: Role }[]>(() =>
+    me ? [{ userId: me.id, role: 'admin' }] : [],
+  );
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (!me) return;
+    setTeam((current) => {
+      const existing = current.find((member) => member.userId === me.id);
+      if (!existing) return [{ userId: me.id, role: 'admin' }, ...current];
+      if (existing.role === 'admin') return current;
+      return current.map((member) => (member.userId === me.id ? { ...member, role: 'admin' } : member));
+    });
+  }, [me]);
+
   const close = () => navigate(-1);
   const inTeam = (id: string) => team.some((t) => t.userId === id);
-  const add = (id: string) => !inTeam(id) && setTeam((t) => [...t, { userId: id, role: 'member' }]);
+  const add = (id: string) => {
+    if (inTeam(id)) return;
+    setTeam((current) => [...current, { userId: id, role: id === me?.id ? 'admin' : 'member' }]);
+  };
   const suggestions = useMemo(() => users.filter((u) => !inTeam(u.id)).slice(0, q ? 6 : 2), [users, team, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const results = q ? users.filter((u) => !inTeam(u.id) && (u.name + u.email).toLowerCase().includes(q.toLowerCase())) : [];
   const nameError = touched && !name.trim() ? '프로젝트 이름을 입력하세요' : '';
@@ -39,7 +65,10 @@ export function NewProjectModal() {
     setTouched(true);
     if (!name.trim() || dateError) return;
     setBusy(true);
-    await createProject({ name: name.trim(), description: desc, start, end, color, members: team });
+    const members = me
+      ? [{ userId: me.id, role: 'admin' as Role }, ...team.filter((member) => member.userId !== me.id)]
+      : team;
+    await createProject({ name: name.trim(), description: desc, start, end, color, members });
     setBusy(false);
     navigate('/dashboard', { replace: true });
   };
@@ -115,7 +144,8 @@ export function NewProjectModal() {
             </div>
             <ul className="np-team">
               {team.map((t) => {
-                const u = users.find((x) => x.id === t.userId)!;
+                const u = users.find((x) => x.id === t.userId);
+                if (!u) return null;
                 const isMe = u.id === me?.id;
                 return (
                   <li key={t.userId}>
@@ -126,7 +156,7 @@ export function NewProjectModal() {
                       </strong>
                       <small>{u.email}</small>
                     </span>
-                    <RoleBadge role={t.role} align="right" onChange={isMe ? undefined : (r) => setTeam((ts) => ts.map((x) => (x.userId === t.userId ? { ...x, role: r } : x)))} />
+                    <RoleBadge role={isMe ? 'admin' : t.role} align="right" onChange={isMe ? undefined : (r) => setTeam((ts) => ts.map((x) => (x.userId === t.userId ? { ...x, role: r } : x)))} />
                     {isMe ? (
                       <span className="np-x-spacer" />
                     ) : (
