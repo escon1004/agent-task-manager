@@ -38,6 +38,9 @@ interface Embedding {
 
 const BM25: Bm25Params = { k1: 1.2, b: 0.75, avgLen: Number(process.env.SEARCH_BM25_AVG_LEN) || 40 };
 const RRF_GROUP_SIZE = 3;
+/** Wait between dense backfills that make no progress (embedding server down): doubles from MIN to MAX. */
+const BACKFILL_MIN_MS = 30_000;
+const BACKFILL_MAX_MS = 10 * 60_000;
 
 /** Deterministic UUID (v5-style, sha1) from (kind, id): Qdrant point ids must be UUIDs or integers. */
 export function pointIdOf(kind: string, id: string): string {
@@ -58,6 +61,8 @@ export class SearchService implements OnApplicationBootstrap, OnModuleDestroy {
   private busy = false;
   private reindexing = new Set<string>();
   private downSince: number | null = null;
+  private backfillWait = 0;
+  private backfillAt = 0;
   private readonly embedCache = new Map<string, { v: number[]; exp: number }>();
 
   constructor(
@@ -258,7 +263,7 @@ export class SearchService implements OnApplicationBootstrap, OnModuleDestroy {
     try {
       const rows = await this.prisma.searchOutbox.findMany({ where: { processedAt: null }, orderBy: { id: 'asc' }, take: 100 });
       if (rows.length) await this.process(rows);
-      await this.backfillDense();
+      else if (Date.now() >= this.backfillAt) await this.backfillDense();
     } catch (e) {
       this.markDown(e);
     } finally {
@@ -329,6 +334,7 @@ export class SearchService implements OnApplicationBootstrap, OnModuleDestroy {
         await client.upsert(coll, { wait: true, points: points as never });
         for (const [i, d] of batch.entries()) {
           const hasDense = 'dense' in points[i].vector;
+          if (hasDense) this.backfillWait = this.backfillAt = 0; // embeddings work: carry on with the next batch
           await this.prisma.searchIndexState.upsert({
             where: { pointId: d.pointId },
             create: { pointId: d.pointId, kind: d.kind, refId: d.refId, taskId: d.taskId, textHash: this.hashOf(d, cfg), hasDense },
@@ -348,13 +354,15 @@ export class SearchService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       await this.prisma.searchConfig.update({ where: { workspaceId: wsId }, data: { lastIndexedAt: new Date(), lastError: null } });
     }
-    await this.prisma.searchOutbox.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { processedAt: new Date() } });
+    // done rows are removed: the outbox lives in Redis and every tick reads all of it
+    await this.prisma.searchOutbox.deleteMany({ where: { id: { in: rows.map((r) => r.id) } } });
     this.downSince = null;
   }
 
   /**
    * Points indexed while no embedding model was set carry only a BM25 vector. Once embeddings are configured:
    * collection without a dense vector (or another dimension) → full rebuild; otherwise re-upsert in batches.
+   * A batch that yields no dense vector is not repeated at once: the wait doubles until embeddings work again.
    */
   private async backfillDense() {
     for (const ws of await this.prisma.workspace.findMany({ select: { id: true } })) {
@@ -368,6 +376,11 @@ export class SearchService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       const sparse = await this.prisma.searchIndexState.findMany({ where: { hasDense: false }, take: 64 });
       for (const s of sparse) await this.prisma.searchOutbox.create({ data: { kind: s.kind, refId: s.refId, op: 'upsert', taskId: s.taskId } });
+      if (sparse.length) {
+        this.backfillWait = Math.min(Math.max(this.backfillWait * 2, BACKFILL_MIN_MS), BACKFILL_MAX_MS);
+        this.backfillAt = Date.now() + this.backfillWait;
+        return; // the rows are not per workspace: one pass queues them all
+      }
     }
   }
 
@@ -458,7 +471,7 @@ export class SearchService implements OnApplicationBootstrap, OnModuleDestroy {
           data: { tasksVersion: tv, memoriesVersion: mv, denseDimension: dim, denseModel: dim ? (emb?.model ?? null) : null, lastIndexedAt: new Date(), lastError: null },
         }),
         // everything changed before the rebuild started is already in the new collections
-        this.prisma.searchOutbox.updateMany({ where: { processedAt: null, createdAt: { lt: started } }, data: { processedAt: new Date() } }),
+        this.prisma.searchOutbox.deleteMany({ where: { processedAt: null, createdAt: { lt: started } } }),
         this.prisma.reindexJob.update({ where: { id: jobId }, data: { status: 'done', finishedAt: new Date() } }),
       ]);
       this.downSince = null;

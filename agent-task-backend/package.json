@@ -16,7 +16,7 @@
     "demo:reset": "node scripts/demo.mjs --reset --no-start",
     "openapi": "node scripts/export-openapi.mjs",
     "test:smoke": "npm run build && node scripts/smoke.mjs",
-    "test:unit": "node --import tsx --test src/search/bm25.spec.ts",
+    "test:unit": "node --import tsx --test src/search/bm25.spec.ts src/search/outbox-worker.spec.ts",
     "test:agent": "npm run build && node scripts/agent-e2e.mjs",
     "test": "npm run test:unit && npm run test:smoke && node scripts/agent-e2e.mjs && node scripts/recall.mjs && node scripts/sse-timing.mjs",
     "test:sse": "npm run build && node scripts/sse-timing.mjs",
